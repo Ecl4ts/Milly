@@ -1,0 +1,23 @@
+//! Everything a bot usually needs: `use discord::prelude::*;`.
+
+pub use crate::abc::{self, Messageable, Snowflake};
+pub use crate::app_commands;
+pub use crate::events;
+pub use crate::ext::commands::{self, Bot, BucketType, CommandError, Context};
+pub use crate::utils;
+pub use crate::{
+    Channel, Client, Color, Colour, Embed, File, Guild, Intents, Member, MemberOrUser, Message, Object,
+    PermissionOverwrite, Permissions, Role, TextChannel, Thread, User, VoiceChannel,
+};
+
+/// The attributes of discord.py's `@bot.…` decorators.
+pub mod bot {
+    pub use discordpy_rs_macros::{
+        bot_command as command, bot_error as error, bot_event as event, bot_listen as listen,
+    };
+}
+
+/// The attributes of discord.py's `@client.…` decorators.
+pub mod client {
+    pub use discordpy_rs_macros::client_event as event;
+}

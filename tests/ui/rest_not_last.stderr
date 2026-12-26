@@ -1,0 +1,5 @@
+error: `#[rest]` must be on the last parameter, because it takes everything that is left
+ --> tests/ui/rest_not_last.rs:4:28
+  |
+4 | async fn say(ctx: Context, #[rest] text: String, times: i64) {
+  |                            ^

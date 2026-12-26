@@ -1,0 +1,5 @@
+error: discord.py has no event called `on_mesage`; did you mean `on_message`?
+ --> tests/ui/unknown_event.rs:4:10
+  |
+4 | async fn on_mesage(message: Message) {
+  |          ^^^^^^^^^

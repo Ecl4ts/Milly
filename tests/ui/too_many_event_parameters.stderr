@@ -1,0 +1,11 @@
+error: `on_message` only has `message`, besides `Bot` or `Client`
+ --> tests/ui/too_many_event_parameters.rs:4:39
+  |
+4 | async fn on_message(message: Message, extra: String) {
+  |                                       ^^^^^
+
+error: `on_ready` takes no arguments besides `Bot` or `Client`
+ --> tests/ui/too_many_event_parameters.rs:9:19
+  |
+9 | async fn on_ready(message: Message) {
+  |                   ^^^^^^^

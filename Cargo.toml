@@ -1,0 +1,66 @@
+[workspace]
+members = ["macros", "mock"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT"
+
+[package]
+name = "discordpy-rs"
+description = "A Rust library for writing Discord bots that feels like discord.py"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+readme = "README.md"
+keywords = ["discord", "bot", "discord-api", "discordpy", "chat"]
+categories = ["api-bindings", "asynchronous", "network-programming"]
+include = ["/src", "/examples", "/README.md", "/LICENSE", "/CHANGELOG.md", "/MIGRATING.md"]
+
+[lib]
+name = "discord"
+
+[features]
+default = ["zlib"]
+# Gateway transport compression.
+zlib = ["dep:flate2"]
+zstd = ["dep:zstd"]
+# Voice connections, playback and DAVE end-to-end encryption.
+voice = ["dep:davey", "dep:opus", "dep:aes-gcm", "dep:chacha20poly1305", "tokio/process"]
+# `webhook::SyncWebhook`.
+blocking = []
+
+[dependencies]
+discordpy-rs-macros = { path = "macros", version = "=0.1.0" }
+base64 = "0.23"
+bytes = "1.12"
+chrono = { version = "0.4.46", default-features = false, features = ["clock", "serde", "std"] }
+fastrand = "2.5"
+futures-core = "0.3.34"
+futures-util = { version = "0.3.34", default-features = false, features = ["std", "sink"] }
+inventory = "0.3.29"
+log = { version = "0.4.35", features = ["std"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "multipart", "stream", "http2"] }
+rustls = { version = "0.23.49", default-features = false, features = ["std", "tls12", "aws-lc-rs"] }
+rustls-platform-verifier = "0.7.1"
+serde = { version = "1.0.230", features = ["derive", "rc"] }
+serde_json = { version = "1.0.157", features = ["raw_value"] }
+tokio = { version = "1.55", features = ["fs", "io-util", "macros", "net", "rt", "signal", "sync", "time"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "handshake", "__rustls-tls"] }
+
+aes-gcm = { version = "0.11.1", optional = true }
+chacha20poly1305 = { version = "0.11", optional = true }
+davey = { version = "0.2.1", optional = true }
+flate2 = { version = "1.1.11", optional = true }
+opus = { version = "0.4", optional = true }
+zstd = { version = "0.14.6", optional = true, default-features = false }
+
+[dev-dependencies]
+discord-mock = { path = "mock" }
+tokio = { version = "1.55", features = ["rt-multi-thread", "test-util"] }
+trybuild = "1.0.128"
+
+[package.metadata.docs.rs]
+all-features = true

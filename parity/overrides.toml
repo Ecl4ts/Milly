@@ -1,0 +1,50 @@
+# Hand-maintained input of `parity.py link`. The format is described in README.md.
+# Say what makes a thing impossible or meaningless in Rust. "Awkward" is not a reason: leave it missing.
+
+# [renamed."discord.Example.name"]
+# rust = "discord::Example::other_name"
+# reason = "Why the Python name cannot be used in Rust."
+# test = "tests/example.rs::test_name"   # optional, otherwise it is found
+
+[renamed]
+
+[tests]
+# "discord.Example.name" = "tests/example.rs::test_name"
+
+[not_applicable]
+"discord.Enum" = "discord.py's own runtime imitation of enum.Enum (a metaclass). Rust enums are part of the language and have no common base class."
+"discord.Enum.*" = "Class method inherited from the runtime Enum base class, which cannot exist for Rust enums."
+
+"discord.utils.MISSING" = "Sentinel which tells an argument that was not passed from one that was None. Rust has no default arguments, and Option or an unset builder field says this in the type."
+"discord.utils.CachedSlotProperty" = "Python descriptor (__get__) which stores a computed value in __slots__. Rust has neither descriptors nor slots."
+"discord.utils.cached_slot_property" = "Decorator which creates a CachedSlotProperty descriptor. Rust has neither descriptors nor slots."
+"discord.utils.classproperty" = "Python descriptor for a property that is read from the class object. Rust types are not runtime objects."
+"discord.utils.copy_doc" = "Copies __doc__ and __signature__ between function objects at run time. Rust functions carry no docstring or signature objects."
+"discord.utils.deprecated" = "Decorator which calls warnings.warn when the function runs. Rust has the built-in #[deprecated] attribute, which warns at compile time."
+"discord.utils.get_slots" = "Walks __slots__ through the MRO of a class. Rust structs have neither."
+"discord.utils.is_inside_class" = "Parses __qualname__ to guess whether a function was written in a class body. Rust functions have no such run-time attribute."
+"discord.utils.evaluate_annotation" = "Evaluates typing objects and annotation strings with eval at run time. Rust macros see the real types at compile time."
+"discord.utils.resolve_annotation" = "Evaluates typing objects and annotation strings with eval at run time. Rust macros see the real types at compile time."
+"discord.utils.flatten_literal_params" = "Flattens nested typing.Literal objects at run time. Rust has no Literal type objects."
+"discord.utils.normalise_optional_params" = "Moves NoneType to the end of the arguments of a typing.Union object at run time. Rust has no Union type objects."
+"discord.utils.async_all" = "Tells coroutines from plain values with inspect.isawaitable at run time. In Rust the type of a check says whether it is a future."
+"discord.utils.sane_wait_for" = "Undocumented wrapper which makes asyncio.wait raise TimeoutError. There is no asyncio; tokio::time::timeout already returns an error."
+"discord.utils.SequenceProxy" = "Read-only view that keeps callers from mutating an internal Python list. A borrowed slice or an owned Vec has this property already."
+"discord.utils.SequenceProxy.*" = "Part of the collections.abc.Sequence protocol of SequenceProxy, which a Rust slice already provides."
+"discord.utils.SnowflakeList" = "Subclass of array.array('Q') which avoids one boxed Python int per id. Vec<u64> has this memory layout already."
+"discord.utils.SnowflakeList.*" = "Binary search (bisect) helper of the array.array subclass, which a sorted Rust slice already provides."
+
+"discord.opus.ApplicationCtl" = "TypedDict which only describes the shape of a constant dict to a type checker; it has no run-time behaviour."
+"discord.opus.ApplicationCtl.*" = "Key of a TypedDict which only exists for the type checker."
+"discord.opus.BandCtl" = "TypedDict which only describes the shape of a constant dict to a type checker; it has no run-time behaviour."
+"discord.opus.BandCtl.*" = "Key of a TypedDict which only exists for the type checker."
+"discord.opus.SignalCtl" = "TypedDict which only describes the shape of a constant dict to a type checker; it has no run-time behaviour."
+"discord.opus.SignalCtl.*" = "Key of a TypedDict which only exists for the type checker."
+"discord.opus.EncoderStruct" = "Empty ctypes.Structure which only gives ctypes.POINTER a type. A Rust binding declares its own opaque pointer type."
+"discord.opus.DecoderStruct" = "Empty ctypes.Structure which only gives ctypes.POINTER a type. A Rust binding declares its own opaque pointer type."
+"discord.opus.libopus_loader" = "Sets argtypes, restype and errcheck on ctypes functions at run time. A Rust binding declares the signatures at compile time."
+"discord.opus.Decoder" = "Decoding Opus only serves to receive voice, which is outside the scope of this port. discord.py itself never uses this class."
+"discord.opus.Decoder.*" = "Member of the Opus decoder, which only serves to receive voice; that is outside the scope of this port."
+
+"discord.ext.tasks.SleepHandle" = "Undocumented pair of an asyncio TimerHandle and Future used inside Loop. tokio::time::Sleep is that object, including the reset."
+"discord.ext.tasks.SleepHandle.*" = "Method of the internal asyncio TimerHandle wrapper, for which tokio::time::Sleep stands in."

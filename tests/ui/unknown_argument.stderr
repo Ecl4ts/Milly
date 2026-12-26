@@ -1,0 +1,11 @@
+error: `command` has no argument `nme`; expected one of `name`, `aliases`, `help`
+ --> tests/ui/unknown_argument.rs:3:16
+  |
+3 | #[bot::command(nme = "x")]
+  |                ^^^
+
+error: `aliases` must be a list, like `aliases = ["a", "b"]`
+ --> tests/ui/unknown_argument.rs:8:26
+  |
+8 | #[bot::command(aliases = "p")]
+  |                          ^^^

@@ -1,0 +1,11 @@
+error: the first parameter of a command must be `ctx: Context`
+ --> tests/ui/wrong_first_parameter.rs:4:25
+  |
+4 | async fn double(number: i64) {
+  |                         ^^^
+
+error: the first parameter of a command must be `ctx: Context`
+ --> tests/ui/wrong_first_parameter.rs:9:17
+  |
+9 | async fn nothing() {}
+  |                 ^^

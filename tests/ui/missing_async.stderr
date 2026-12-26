@@ -1,0 +1,13 @@
+error: a command must be an `async fn`
+ --> tests/ui/missing_async.rs:4:1
+  |
+4 | fn ping(ctx: Context) {}
+  | ^^
+
+warning: unused variable: `ctx`
+ --> tests/ui/missing_async.rs:4:9
+  |
+4 | fn ping(ctx: Context) {}
+  |         ^^^ help: if this is intentional, prefix it with an underscore: `_ctx`
+  |
+  = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
