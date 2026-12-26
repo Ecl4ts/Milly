@@ -51,6 +51,7 @@ mod flags;
 mod gateway;
 mod guild;
 pub mod http;
+mod interactions;
 mod internal;
 mod member;
 mod mentions;
@@ -79,6 +80,7 @@ pub use ext::commands;
 pub use file::File;
 pub use flags::*;
 pub use guild::*;
+pub use interactions::*;
 pub use member::*;
 pub use mentions::*;
 pub use message::*;
@@ -93,6 +95,7 @@ pub mod __private {
     pub use crate::ext::commands::converter::CommandParameter;
     pub use crate::ext::commands::core::Arguments;
     pub use crate::registry::*;
+    pub use crate::ui::{FromItem, ItemDef, ViewCore, ViewState};
     pub use inventory;
 }
 

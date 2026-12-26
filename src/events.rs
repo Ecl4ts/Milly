@@ -49,6 +49,8 @@ events! {
     GuildAvailable = "guild_available" => crate::Guild;
     /// The bot was added to a guild.
     GuildJoin = "guild_join" => crate::Guild;
+    /// Someone used a command, component or modal. Prefer the higher-level ways of handling them.
+    Interaction = "interaction" => crate::Interaction;
     /// A message was sent.
     Message = "message" => crate::Message;
     /// A command was found and is about to run.

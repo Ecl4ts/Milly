@@ -1,0 +1,7 @@
+error: `#[ui::button]` only works on functions in an `impl` block with `#[ui::view]`
+ --> tests/ui/ui_button_outside_view.rs:6:5
+  |
+6 |     #[ui::button(label = "x")]
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: this error originates in the attribute macro `ui::button` (in Nightly builds, run with -Z macro-backtrace for more info)

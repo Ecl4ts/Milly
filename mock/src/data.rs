@@ -99,3 +99,36 @@ pub fn sent_message(id: u64, channel_id: &str, request: &Value) -> Value {
         "mention_everyone": false, "mentions": [], "mention_roles": [], "attachments": [], "pinned": false,
     })
 }
+
+/// The parts that every interaction from the text channel has. `kind` is the interaction type.
+pub fn interaction(id: u64, kind: u8, data: Value) -> Value {
+    json!({
+        "id": id.to_string(), "application_id": BOT_ID.to_string(), "type": kind, "token": format!("token-{id}"),
+        "version": 1, "guild_id": GUILD_ID.to_string(), "guild": { "id": GUILD_ID.to_string(), "features": [], "locale": "en-US" },
+        "channel": channel(CHANNEL_ID, "general", 0), "channel_id": CHANNEL_ID.to_string(),
+        "member": {
+            "user": user(USER_ID, "alice"), "nick": null, "roles": [], "joined_at": "2020-01-02T03:04:05.678000+00:00",
+            "flags": 0, "permissions": "2147483647",
+        },
+        "app_permissions": "8", "locale": "en-GB", "guild_locale": "en-US", "entitlements": [],
+        "entitlement_sku_ids": [], "attachment_size_limit": 10485760, "context": 0,
+        "authorizing_integration_owners": { "0": GUILD_ID.to_string() }, "data": data,
+    })
+}
+
+/// A press of the button with this custom ID under a message.
+pub fn button_press(id: u64, message: &Value, custom_id: &str) -> Value {
+    let mut interaction = interaction(id, 3, json!({ "custom_id": custom_id, "component_type": 2 }));
+    interaction["message"] = message.clone();
+    interaction
+}
+
+/// The reply to an interaction callback with `with_response=true`.
+pub fn callback(interaction_id: &str, message_id: u64) -> Value {
+    json!({
+        "interaction": {
+            "id": interaction_id, "type": 3, "response_message_id": message_id.to_string(),
+            "response_message_loading": false, "response_message_ephemeral": false,
+        },
+    })
+}

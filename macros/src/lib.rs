@@ -5,6 +5,7 @@ mod args;
 mod command;
 mod events;
 mod func;
+mod ui;
 
 use proc_macro::TokenStream;
 
@@ -63,4 +64,30 @@ pub fn commands_command(args: TokenStream, item: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn bot_error(args: TokenStream, item: TokenStream) -> TokenStream {
     expand(args, item, "error", "None", command::error)
+}
+
+/// Turns an `impl` block into a view: functions with `#[ui::button]` and the like become its items,
+/// and functions called `interaction_check`, `on_timeout` and `on_error` its hooks.
+///
+/// `timeout` is the number of seconds until the view stops when nobody uses it: 180 by default, or
+/// `None` for never.
+#[proc_macro_attribute]
+pub fn ui_view(args: TokenStream, item: TokenStream) -> TokenStream {
+    let block = match syn::parse::<syn::ItemImpl>(item) {
+        Ok(block) => block,
+        Err(error) => {
+            return syn::Error::new(error.span(), "`#[ui::view]` goes on an `impl` block")
+                .to_compile_error()
+                .into();
+        }
+    };
+    ui::view(args.into(), block).unwrap_or_else(|error| error.to_compile_error()).into()
+}
+
+/// Adds a button to a view. The function is called with the interaction and the button.
+#[proc_macro_attribute]
+pub fn ui_button(_args: TokenStream, item: TokenStream) -> TokenStream {
+    let error = ui::stray("button", proc_macro2::Span::call_site()).to_compile_error();
+    let item = proc_macro2::TokenStream::from(item);
+    quote::quote!(#error #item).into()
 }

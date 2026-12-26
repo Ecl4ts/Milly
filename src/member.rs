@@ -67,7 +67,7 @@ pub(crate) struct MemberPayload {
     #[serde(default)]
     banner: Option<AssetHash>,
     #[serde(default, deserialize_with = "internal::opt_id")]
-    permissions: Option<u64>,
+    pub(crate) permissions: Option<u64>,
 }
 
 impl MemberPayload {

@@ -158,3 +158,16 @@ where
         }
     })
 }
+
+/// Turns whatever a check returns into a `Result<bool>`.
+pub struct CheckResult(pub Result<bool>);
+impl From<bool> for CheckResult {
+    fn from(allowed: bool) -> Self {
+        Self(Ok(allowed))
+    }
+}
+impl<E: Into<crate::Error>> From<std::result::Result<bool, E>> for CheckResult {
+    fn from(result: std::result::Result<bool, E>) -> Self {
+        Self(result.map_err(Into::into))
+    }
+}

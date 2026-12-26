@@ -1,0 +1,23 @@
+error: `view` has no argument `timeot`; expected `timeout`
+ --> tests/ui/ui_view_mistakes.rs:5:12
+  |
+5 | #[ui::view(timeot = 5)]
+  |            ^^^^^^
+
+error: `button` has no argument `lable`; expected one of `label`, `custom_id`, `disabled`, `style`, `row`, `id`
+  --> tests/ui/ui_view_mistakes.rs:12:18
+   |
+12 |     #[ui::button(lable = "x")]
+   |                  ^^^^^
+
+error: a callback must take `&self` or `&mut self`
+  --> tests/ui/ui_view_mistakes.rs:16:14
+   |
+16 |     async fn b(interaction: Interaction) {
+   |              ^
+
+error: a callback must be an `async fn`
+  --> tests/ui/ui_view_mistakes.rs:21:5
+   |
+21 |     fn c(&self) {}
+   |     ^^

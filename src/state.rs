@@ -13,7 +13,7 @@ use tokio::sync::{mpsc, watch};
 
 use crate::channel::*;
 use crate::client::Client;
-use crate::enums::Status;
+use crate::enums::{InteractionType, Status};
 use crate::events::{self, Dispatcher, Event};
 use crate::flags::{Intents, MemberCacheFlags};
 use crate::gateway::Shard;
@@ -26,7 +26,7 @@ use crate::role::RoleData;
 use crate::shard::ShardManager;
 use crate::threads::ThreadData;
 use crate::user::{ClientUser, ClientUserData, User, UserData};
-use crate::{Object, Result};
+use crate::{Interaction, Object, Result};
 
 /// The connection that models use to make requests and look things up. Models hold a clone; the
 /// cache itself never does, so there are no reference cycles.
@@ -142,6 +142,7 @@ pub(crate) struct ConnectionState {
     pub(crate) cache: Cache,
     pub(crate) dispatcher: Dispatcher,
     pub(crate) shards: ShardManager,
+    pub(crate) view_store: crate::ui::store::ViewStore,
     pub(crate) user: RwLock<Option<Arc<ClientUserData>>>,
     /// 0 until known.
     pub(crate) application_id: AtomicU64,
@@ -179,6 +180,7 @@ impl ConnectionState {
             cache: Cache::default(),
             dispatcher: Dispatcher::default(),
             shards: ShardManager::default(),
+            view_store: Default::default(),
             user: RwLock::new(None),
             application_id: AtomicU64::new(0),
             ready: watch::Sender::new(false),
@@ -348,6 +350,10 @@ impl ConnectionState {
             }
             "GUILD_CREATE" => self.parse_guild_create(raw),
             "MESSAGE_CREATE" => self.parse_message_create(raw),
+            "INTERACTION_CREATE" => {
+                self.parse_interaction_create(raw);
+                Ok(())
+            }
             _ => {
                 log::debug!("Unknown event {name}.");
                 Ok(())
@@ -498,6 +504,20 @@ impl ConnectionState {
             }
         }
         Ok(store)
+    }
+
+    fn parse_interaction_create(self: &Arc<Self>, raw: &str) {
+        let interaction = match Interaction::from_json(self, raw) {
+            Ok(interaction) => interaction,
+            Err(error) => return log::error!("Could not process an interaction: {error}"),
+        };
+        if interaction.type_ == InteractionType::Component
+            && let Some(data) = &interaction.data
+            && let (Some(kind), Some(custom_id)) = (data.component_type, &data.custom_id)
+        {
+            self.view_store.dispatch(kind, custom_id, &interaction);
+        }
+        self.dispatch::<events::Interaction>(interaction);
     }
 
     fn parse_message_create(self: &Arc<Self>, raw: &str) -> serde_json::Result<()> {

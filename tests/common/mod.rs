@@ -32,6 +32,9 @@ pub async fn connect(mock: Mock, bot: Bot, guilds: Vec<Value>) -> World {
         let channel = request.path.split('/').nth(2).unwrap().to_owned();
         Reply::json(data::sent_message(9000, &channel, &request.json()))
     });
+    mock.on("POST", "/interactions/{id}/{token}/callback", |request| {
+        Reply::json(data::callback(request.path.split('/').nth(2).unwrap(), 9001))
+    });
     let runner = bot.clone();
     tokio::spawn(async move { runner.start("token").await });
     let gateway = mock.session(guilds).await;
@@ -50,6 +53,21 @@ impl World {
             Some(Channel::Text(channel)) => channel,
             other => panic!("no text channel: {other:?}"),
         }
+    }
+    /// Presses the button with this label under the message that was sent last.
+    pub async fn press(&mut self, interaction_id: u64, label: &str) {
+        let sent = self.mock.requests_to("POST", "/channels/{id}/messages").pop().expect("no message").json();
+        let rows = sent["components"].as_array().expect("no components");
+        let mut buttons = rows.iter().flat_map(|row| row["components"].as_array().unwrap());
+        let button = buttons.find(|b| b["label"] == label).unwrap_or_else(|| panic!("no button {label}"));
+        let message = data::sent_message(9000, &data::CHANNEL_ID.to_string(), &sent);
+        let press = data::button_press(interaction_id, &message, button["custom_id"].as_str().unwrap());
+        self.gateway.event("INTERACTION_CREATE", press).await;
+    }
+    /// Waits for the response to an interaction and returns its JSON.
+    pub async fn response(&self, interaction_id: u64) -> Value {
+        let path = format!("/interactions/{interaction_id}/token-{interaction_id}/callback");
+        self.mock.expect("POST", &path).await.json()
     }
     /// Sends an event and waits until the bot has dispatched it.
     pub async fn event<E: events::Event>(&mut self, name: &str, data: Value) -> E::Args {

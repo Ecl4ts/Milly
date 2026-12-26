@@ -52,6 +52,8 @@ impl Args {
             if !allowed.iter().any(|a| name == a) {
                 let known = if allowed.is_empty() {
                     "it takes no arguments".to_owned()
+                } else if let [only] = allowed {
+                    format!("expected `{only}`")
                 } else {
                     format!("expected one of `{}`", allowed.join("`, `"))
                 };
