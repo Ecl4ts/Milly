@@ -1,0 +1,7 @@
+/target
+/reference
+/.env
+/bench/out
+__pycache__/
+*.pyc
+*.log
