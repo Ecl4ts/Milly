@@ -1,0 +1,60 @@
+//! Shared helpers for tests that run a bot against the mock server.
+#![allow(dead_code)]
+
+use std::time::Duration;
+
+use discord::prelude::*;
+use discord_mock::{Gateway, Mock, Reply, data};
+use serde_json::Value;
+
+/// A logged-in bot with a filled cache, and the fake server it is connected to.
+pub struct World {
+    pub mock: Mock,
+    pub gateway: Gateway,
+    pub bot: Bot,
+}
+
+/// Starts a bot with every intent in the given guilds. Sent messages are answered automatically with
+/// ID 9000.
+pub async fn world(guilds: Vec<Value>) -> World {
+    let mock = Mock::start().await;
+    let bot = commands::Bot::new("!", Intents::all());
+    let world = connect(mock, bot, guilds).await;
+    tokio::time::timeout(Duration::from_secs(20), world.bot.wait_until_ready()).await.expect("never ready");
+    world
+}
+
+/// Points a bot at the mock server and starts it.
+pub async fn connect(mock: Mock, bot: Bot, guilds: Vec<Value>) -> World {
+    let client = (*bot).clone().api_base(mock.api_base()).gateway_url(mock.gateway_url());
+    let _ = client.guild_ready_timeout(Duration::from_millis(100));
+    mock.on("POST", "/channels/{id}/messages", |request| {
+        let channel = request.path.split('/').nth(2).unwrap().to_owned();
+        Reply::json(data::sent_message(9000, &channel, &request.json()))
+    });
+    let runner = bot.clone();
+    tokio::spawn(async move { runner.start("token").await });
+    let gateway = mock.session(guilds).await;
+    World { mock, gateway, bot }
+}
+
+impl World {
+    pub fn guild(&self) -> Guild {
+        self.bot.get_guild(data::GUILD_ID).expect("no guild")
+    }
+    pub fn member(&self) -> Member {
+        self.guild().get_member(data::USER_ID).expect("no member")
+    }
+    pub fn channel(&self) -> TextChannel {
+        match self.bot.get_channel(data::CHANNEL_ID) {
+            Some(Channel::Text(channel)) => channel,
+            other => panic!("no text channel: {other:?}"),
+        }
+    }
+    /// Sends an event and waits until the bot has dispatched it.
+    pub async fn event<E: events::Event>(&mut self, name: &str, data: Value) -> E::Args {
+        let waiting = self.bot.wait_for::<E>().timeout(Duration::from_secs(20)).into_future();
+        self.gateway.event(name, data).await;
+        waiting.await.unwrap_or_else(|error| panic!("{name} was not dispatched: {error}"))
+    }
+}

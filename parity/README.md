@@ -63,3 +63,5 @@ test = "tests/example.rs::test_name"    # optional
 
 If a class is renamed, its members are looked up under the new path and need no override.
 Unknown ids, reasons of fewer than four words and reasons such as "too hard" or "rarely used" are errors.
+
+Overrides can also be split over files in `parity/overrides.d/*.toml`, in the same format.

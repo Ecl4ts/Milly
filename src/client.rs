@@ -54,6 +54,13 @@ impl Client {
         self
     }
 
+    /// How long to wait for more guilds before the client counts as ready. 2 seconds by default.
+    #[must_use]
+    pub fn guild_ready_timeout(self, timeout: Duration) -> Self {
+        self.state.options.write().guild_ready_timeout = timeout;
+        self
+    }
+
     /// The bot's own user.
     ///
     /// # Panics

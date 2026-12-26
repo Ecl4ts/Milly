@@ -1,9 +1,8 @@
 //! Traits that several models share, ported from `discord.abc`.
 
 use crate::channel::*;
-use crate::embeds::Embed;
 use crate::errors::Result;
-use crate::http::{Body, MessageParams};
+use crate::http::MessageParams;
 use crate::member::{Member, MemberOrUser};
 use crate::message::{Message, MessageData};
 use crate::state::State;
@@ -100,27 +99,26 @@ impl SendMessage {
         Self { target, params: MessageParams::default() }
     }
 
-    /// Reads the message aloud.
-    pub fn tts(mut self, tts: bool) -> Self {
-        self.params.tts = tts;
-        self
-    }
-
-    /// Adds an embed. Can be called up to ten times.
-    pub fn embed(mut self, embed: Embed) -> Self {
-        self.params.embeds.get_or_insert_default().push(embed);
-        self
-    }
-
     async fn run(self) -> Result<Message> {
         let state = self.target.state().clone();
         let channel = self.target.channel().await?;
-        let body: Body = self.params.into_body()?;
+        let (view, delete_after) = (self.params.view.clone().flatten(), self.params.delete_after);
+        let body = self.params.into_body(state.allowed_mentions().as_ref())?;
         let route = route!(POST "/channels/{channel_id}/messages", channel_id = channel.id);
         let data: MessageData = state.http.request(route.body(body)).await?;
-        Ok(Message::new(&state, channel, data.into()))
+        let message = Message::new(&state, channel, data.into());
+        if let Some(view) = view {
+            view.0.attached(&state, Some(message.id));
+        }
+        if let Some(delay) = delete_after {
+            message.delete_later(delay);
+        }
+        Ok(message)
     }
 }
+
+message_setters!(SendMessage: tts, embed, embeds, file, files, stickers, delete_after, nonce, allowed_mentions,
+    mention_author, view, suppress_embeds, silent);
 
 impl IntoFuture for SendMessage {
     type Output = Result<Message>;

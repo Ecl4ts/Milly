@@ -4,11 +4,11 @@ pub use crate::abc::{self, Messageable, Snowflake};
 pub use crate::app_commands;
 pub use crate::events;
 pub use crate::ext::commands::{self, Bot, BucketType, CommandError, Context};
-pub use crate::utils;
 pub use crate::{
     Channel, Client, Color, Colour, Embed, File, Guild, Intents, Member, MemberOrUser, Message, Object,
     PermissionOverwrite, Permissions, Role, TextChannel, Thread, User, VoiceChannel,
 };
+pub use crate::{ui, utils};
 
 /// The attributes of discord.py's `@bot.…` decorators.
 pub mod bot {

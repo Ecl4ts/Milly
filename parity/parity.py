@@ -693,8 +693,15 @@ BAD_REASON = re.compile(
 
 def load_overrides(path: Path, ids: set[str]) -> dict:
     """Read overrides.toml. Every mistake in it is reported at once."""
-    data = tomllib.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
-    errors = [f'unknown table [{name}]' for name in data.keys() - {'renamed', 'not_applicable', 'tests'}]
+    data, duplicates = {}, []
+    # overrides.d lets people working in parallel keep their entries in files of their own.
+    for file in [path, *sorted(path.with_suffix('.d').glob('*.toml'))]:
+        if file.exists():
+            for table, entries in tomllib.loads(file.read_text(encoding='utf-8')).items():
+                merged = data.setdefault(table, {})
+                duplicates += [f'{id}: listed twice in [{table}]' for id in merged.keys() & entries.keys()]
+                merged.update(entries)
+    errors = duplicates + [f'unknown table [{name}]' for name in data.keys() - {'renamed', 'not_applicable', 'tests'}]
     renamed, tests = data.get('renamed', {}), dict(data.get('tests', {}))
     not_applicable: dict[str, str] = {}
 

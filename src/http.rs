@@ -711,13 +711,42 @@ impl HTTPClient {
     }
 }
 
+/// An attachment in an edit: one to keep, or a new file.
+#[derive(Clone, Debug)]
+pub(crate) enum AttachmentParam {
+    /// The JSON of an attachment that is already part of the message.
+    Keep(Value),
+    New(File),
+}
+
 /// The parts of a message that `send`, `edit` and their relatives have in common; discord.py's
-/// `handle_message_parameters`. `None` means "not given", which differs from "empty" when editing.
+/// `handle_message_parameters`.
+///
+/// The outer `None` means "not given". For fields with a second `Option`, the inner `None` clears
+/// the value when editing. Builders get their methods from `message_setters!`.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct MessageParams {
     pub(crate) content: Option<Option<String>>,
+    pub(crate) username: Option<String>,
+    pub(crate) avatar_url: Option<String>,
     pub(crate) tts: bool,
+    pub(crate) nonce: Option<String>,
+    pub(crate) flags: Option<crate::MessageFlags>,
     pub(crate) embeds: Option<Vec<crate::Embed>>,
+    pub(crate) attachments: Option<Vec<AttachmentParam>>,
+    pub(crate) view: Option<Option<crate::ui::AnyView>>,
+    pub(crate) allowed_mentions: Option<crate::AllowedMentions>,
+    /// The `message_reference` object.
+    pub(crate) reference: Option<Value>,
+    pub(crate) mention_author: Option<bool>,
+    pub(crate) stickers: Option<Vec<u64>>,
+    /// The `poll` object.
+    pub(crate) poll: Option<Value>,
+    pub(crate) thread_name: Option<String>,
+    pub(crate) applied_tags: Option<Vec<u64>>,
+    /// Creates a thread in a forum: the message goes into the `message` key next to these.
+    pub(crate) channel_payload: Option<JsonMap>,
+    pub(crate) delete_after: Option<Duration>,
 }
 
 impl MessageParams {
@@ -726,13 +755,76 @@ impl MessageParams {
         self.content = Some(content.to_string()).filter(|text| !text.is_empty()).map(Some);
     }
 
-    pub(crate) fn into_body(self) -> Result<Body> {
-        let mut payload = JsonMap::new();
+    pub(crate) fn flags_mut(&mut self) -> &mut crate::MessageFlags {
+        self.flags.get_or_insert_default()
+    }
+
+    pub(crate) fn add_file(&mut self, file: File) {
+        self.attachments.get_or_insert_default().push(AttachmentParam::New(file));
+    }
+
+    /// Builds the request body. `defaults` are the client's allowed mentions.
+    pub(crate) fn into_body(mut self, defaults: Option<&crate::AllowedMentions>) -> Result<Body> {
         if self.embeds.as_ref().is_some_and(|embeds| embeds.len() > 10) {
             return Err(Error::value("embeds has a maximum of 10 elements."));
         }
-        payload.opt("content", &self.content).opt("embeds", &self.embeds).put("tts", self.tts);
-        Ok(payload.into())
+        let mut payload = JsonMap::new();
+        payload.opt("embeds", &self.embeds).opt("content", &self.content);
+        if let Some(view) = &self.view {
+            let components = view.as_ref().map(|view| view.0.to_components()).unwrap_or_default();
+            payload.put("components", components);
+            if view.as_ref().is_some_and(|view| view.0.has_components_v2()) {
+                self.flags_mut().components_v2 = true;
+            }
+        }
+        if let Some(nonce) = &self.nonce {
+            payload.put("nonce", nonce).put("enforce_nonce", true);
+        }
+        payload
+            .opt("message_reference", &self.reference)
+            .opt(
+                "sticker_ids",
+                &self.stickers.as_ref().map(|ids| ids.iter().map(u64::to_string).collect::<Vec<_>>()),
+            )
+            .put("tts", self.tts)
+            .opt("avatar_url", &self.avatar_url)
+            .opt("username", &self.username)
+            .opt("flags", &self.flags.map(|flags| flags.value()))
+            .opt("thread_name", &self.thread_name);
+
+        let mentions = match (defaults, &self.allowed_mentions) {
+            (Some(defaults), Some(given)) => Some(defaults.merge(given)),
+            (defaults, given) => given.as_ref().or(defaults).cloned(),
+        };
+        let mut mentions = mentions.map(|mentions| mentions.to_dict());
+        if let Some(mention_author) = self.mention_author {
+            let mentions = mentions.get_or_insert_with(|| crate::AllowedMentions::new().to_dict());
+            mentions["replied_user"] = mention_author.into();
+        }
+        payload.opt("allowed_mentions", &mentions);
+
+        let mut files = Vec::new();
+        if let Some(attachments) = self.attachments {
+            let mut list = Vec::with_capacity(attachments.len());
+            for attachment in attachments {
+                match attachment {
+                    AttachmentParam::Keep(json) => list.push(json),
+                    AttachmentParam::New(file) => {
+                        list.push(file.to_payload(files.len()).into());
+                        files.push(file);
+                    }
+                }
+            }
+            payload.put("attachments", list);
+        }
+        let applied_tags = self.applied_tags.map(|ids| ids.iter().map(u64::to_string).collect::<Vec<_>>());
+        payload.opt("applied_tags", &applied_tags);
+        if let Some(channel) = self.channel_payload {
+            let message = std::mem::replace(&mut payload, channel);
+            payload.put("message", message);
+        }
+        payload.opt("poll", &self.poll);
+        Ok(if files.is_empty() { payload.into() } else { Body::Multipart(payload.into(), files) })
     }
 }
 
@@ -791,6 +883,44 @@ mod tests {
             headers.insert(name, value.parse().unwrap());
         }
         headers
+    }
+
+    #[test]
+    fn message_parameters_become_a_payload() {
+        let mentions = crate::AllowedMentions::none();
+        let mut params =
+            MessageParams { nonce: Some("7".into()), mention_author: Some(true), ..Default::default() };
+        params.set_content("hi");
+        params.flags_mut().suppress_embeds = true;
+        params.attachments = Some(vec![AttachmentParam::Keep(serde_json::json!({ "id": "5" }))]);
+        params.add_file(File::from_bytes("data", "a.txt"));
+        let Body::Multipart(json, files) = params.into_body(Some(&mentions)).unwrap() else {
+            panic!("not multipart")
+        };
+        assert_eq!(files.len(), 1);
+        let expected = serde_json::json!({
+            "content": "hi", "tts": false, "nonce": "7", "enforce_nonce": true, "flags": 4,
+            "allowed_mentions": { "parse": [], "replied_user": true },
+            "attachments": [{ "id": "5" }, { "id": 0, "filename": "a.txt" }],
+        });
+        assert_eq!(json, expected);
+    }
+
+    #[test]
+    fn clearing_differs_from_leaving_out() {
+        let params = MessageParams {
+            content: Some(None),
+            embeds: Some(vec![]),
+            view: Some(None),
+            ..Default::default()
+        };
+        let Body::Json(json) = params.into_body(None).unwrap() else { panic!("not json") };
+        assert_eq!(
+            json,
+            serde_json::json!({ "content": null, "embeds": [], "components": [], "tts": false })
+        );
+        let params = MessageParams { embeds: Some(vec![crate::Embed::new(); 11]), ..Default::default() };
+        assert!(matches!(params.into_body(None), Err(Error::ValueError(_))));
     }
 
     #[tokio::test(start_paused = true)]

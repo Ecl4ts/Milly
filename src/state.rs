@@ -42,6 +42,7 @@ pub(crate) struct Options {
     pub(crate) guild_ready_timeout: Duration,
     pub(crate) enable_debug_events: bool,
     pub(crate) status: Option<Status>,
+    pub(crate) allowed_mentions: Option<crate::AllowedMentions>,
     pub(crate) gateway_url: String,
 }
 
@@ -172,6 +173,7 @@ impl ConnectionState {
                 guild_ready_timeout: Duration::from_secs(2),
                 enable_debug_events: false,
                 status: None,
+                allowed_mentions: None,
                 gateway_url: "wss://gateway.discord.gg/".to_owned(),
             }),
             cache: Cache::default(),
@@ -186,6 +188,10 @@ impl ConnectionState {
             data: RwLock::default(),
             ready_guilds: Mutex::new(None),
         })
+    }
+
+    pub(crate) fn allowed_mentions(&self) -> Option<crate::AllowedMentions> {
+        self.options.read().allowed_mentions.clone()
     }
 
     pub(crate) fn client(self: &Arc<Self>) -> Client {

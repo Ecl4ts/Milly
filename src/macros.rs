@@ -230,14 +230,33 @@ macro_rules! flags {
 /// Declares a request builder: a struct whose methods are discord.py's keyword arguments and which
 /// runs when awaited. The type must have an `async fn run(self) -> Result<Output>`.
 ///
+/// With `=> stream T`, the type needs a `fn stream(self) -> AsyncIterator<T>` instead, and awaiting it
+/// collects everything into a `Vec`.
+///
 /// Setter kinds: `[set] T` takes a `T`, `[into] T` takes `impl Into<T>`, `[nullable] T` also takes
 /// `None` to clear the value, `[list] T` takes any iterator of `impl Into<T>`.
 macro_rules! builder {
-    ($(#[$m:meta])* pub struct $name:ident => $out:ty {
+    ($(#[$m:meta])* pub struct $name:ident => stream $out:ty { $($body:tt)* }) => {
+        builder!(@struct [$(#[$m])*] $name { $($body)* });
+        impl ::std::future::IntoFuture for $name {
+            type Output = $crate::Result<Vec<$out>>;
+            type IntoFuture = $crate::internal::BoxFuture<'static, Self::Output>;
+            fn into_future(self) -> Self::IntoFuture { Box::pin(self.stream().flatten()) }
+        }
+    };
+    ($(#[$m:meta])* pub struct $name:ident => $out:ty { $($body:tt)* }) => {
+        builder!(@struct [$(#[$m])*] $name { $($body)* });
+        impl ::std::future::IntoFuture for $name {
+            type Output = $crate::Result<$out>;
+            type IntoFuture = $crate::internal::BoxFuture<'static, Self::Output>;
+            fn into_future(self) -> Self::IntoFuture { Box::pin(self.run()) }
+        }
+    };
+    (@struct [$($m:tt)*] $name:ident {
         [$($cap:ident : $capty:ty),* $(,)?]
         $( $(#[$fm:meta])* $f:ident : [$kind:ident] $t:ty ),* $(,)?
     }) => {
-        $(#[$m])*
+        $($m)*
         #[must_use = "a request does nothing until it is awaited"]
         pub struct $name {
             $( pub(crate) $cap: $capty, )*
@@ -249,12 +268,6 @@ macro_rules! builder {
             pub(crate) fn new($($cap: $capty),*) -> Self { Self { $($cap,)* $($f: None,)* } }
             $( builder!(@setter $kind, [$(#[$fm])*], $f, $t); )*
         }
-
-        impl ::std::future::IntoFuture for $name {
-            type Output = $crate::Result<$out>;
-            type IntoFuture = $crate::internal::BoxFuture<'static, Self::Output>;
-            fn into_future(self) -> Self::IntoFuture { Box::pin(self.run()) }
-        }
     };
     (@ty set $t:ty) => { $t };
     (@ty into $t:ty) => { $t };
@@ -264,6 +277,99 @@ macro_rules! builder {
     (@setter into, [$($a:tt)*], $f:ident, $t:ty) => { $($a)* pub fn $f(mut self, $f: impl Into<$t>) -> Self { self.$f = Some($f.into()); self } };
     (@setter nullable, [$($a:tt)*], $f:ident, $t:ty) => { $($a)* pub fn $f(mut self, $f: impl $crate::utils::IntoNullable<$t>) -> Self { self.$f = Some($f.into_nullable()); self } };
     (@setter list, [$($a:tt)*], $f:ident, $t:ty) => { $($a)* pub fn $f(mut self, $f: impl IntoIterator<Item = impl Into<$t>>) -> Self { self.$f = Some($f.into_iter().map(Into::into).collect()); self } };
+}
+
+/// Gives a builder with a `params: MessageParams` field the keyword arguments that it supports:
+/// `message_setters!(SendMessage: tts, embed, file, view);`
+macro_rules! message_setters {
+    ($name:ident: $($setter:ident),* $(,)?) => { impl $name { $( message_setters!(@$setter); )* } };
+    (@content) => {
+        /// Sets the text. Pass `None` to remove it.
+        pub fn content(mut self, content: impl $crate::utils::IntoNullable<String>) -> Self {
+            self.params.content = Some(content.into_nullable()); self
+        }
+    };
+    (@tts) => {
+        /// Reads the message aloud.
+        pub fn tts(mut self, tts: bool) -> Self { self.params.tts = tts; self }
+    };
+    (@embed) => {
+        /// Adds an embed. Can be called up to ten times.
+        pub fn embed(mut self, embed: $crate::Embed) -> Self {
+            self.params.embeds.get_or_insert_default().push(embed); self
+        }
+    };
+    (@edit_embed) => {
+        /// Replaces the embeds with this one. Pass `None` to remove them all.
+        pub fn embed(mut self, embed: impl $crate::utils::IntoNullable<$crate::Embed>) -> Self {
+            self.params.embeds = Some(embed.into_nullable().into_iter().collect()); self
+        }
+    };
+    (@embeds) => {
+        /// Sets the embeds, at most ten.
+        pub fn embeds(mut self, embeds: impl IntoIterator<Item = $crate::Embed>) -> Self {
+            self.params.embeds = Some(embeds.into_iter().collect()); self
+        }
+    };
+    (@file) => {
+        /// Uploads a file. Can be called up to ten times.
+        pub fn file(mut self, file: $crate::File) -> Self { self.params.add_file(file); self }
+    };
+    (@files) => {
+        /// Uploads several files, at most ten.
+        pub fn files(mut self, files: impl IntoIterator<Item = $crate::File>) -> Self {
+            for file in files { self.params.add_file(file); }
+            self
+        }
+    };
+    (@view) => {
+        /// Adds a view with components. When editing, `None::<AnyView>` removes it.
+        pub fn view(mut self, view: impl $crate::ui::IntoView) -> Self {
+            self.params.view = Some(view.into_view()); self
+        }
+    };
+    (@allowed_mentions) => {
+        /// Controls who is notified. Combined with the client's default.
+        pub fn allowed_mentions(mut self, allowed_mentions: $crate::AllowedMentions) -> Self {
+            self.params.allowed_mentions = Some(allowed_mentions); self
+        }
+    };
+    (@suppress_embeds) => {
+        /// Hides the previews of links in the message.
+        pub fn suppress_embeds(mut self, suppress_embeds: bool) -> Self {
+            self.params.flags_mut().suppress_embeds = suppress_embeds; self
+        }
+    };
+    (@silent) => {
+        /// Sends the message without a push notification or sound.
+        pub fn silent(mut self, silent: bool) -> Self {
+            self.params.flags_mut().suppress_notifications = silent; self
+        }
+    };
+    (@delete_after) => {
+        /// Deletes the message after a while, ignoring any error from that.
+        pub fn delete_after(mut self, delete_after: ::std::time::Duration) -> Self {
+            self.params.delete_after = Some(delete_after); self
+        }
+    };
+    (@nonce) => {
+        /// Sets a value that Discord sends back, and that it uses to drop duplicates.
+        pub fn nonce(mut self, nonce: impl ToString) -> Self {
+            self.params.nonce = Some(nonce.to_string()); self
+        }
+    };
+    (@mention_author) => {
+        /// Whether a reply notifies the author of the original message.
+        pub fn mention_author(mut self, mention_author: bool) -> Self {
+            self.params.mention_author = Some(mention_author); self
+        }
+    };
+    (@stickers) => {
+        /// Adds stickers, at most three.
+        pub fn stickers(mut self, stickers: impl IntoIterator<Item = impl $crate::abc::Snowflake>) -> Self {
+            self.params.stickers = Some(stickers.into_iter().map(|s| s.id()).collect()); self
+        }
+    };
 }
 
 /// Implements the traits every model handle shares: field access to its data, identity by ID, and

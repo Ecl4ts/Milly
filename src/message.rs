@@ -105,6 +105,17 @@ impl Message {
         Self::new(state, channel, data)
     }
 
+    /// Deletes the message in the background after a delay, ignoring errors.
+    pub(crate) fn delete_later(&self, delay: std::time::Duration) {
+        let message = self.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(delay).await;
+            let route = route!(DELETE "/channels/{channel_id}/messages/{message_id}",
+                channel_id = message.channel.id, message_id = message.id);
+            let _ = message.state.http.execute(route).await;
+        });
+    }
+
     /// The flags on the message.
     pub fn flags(&self) -> MessageFlags {
         MessageFlags::from_value(self.data.flags)
