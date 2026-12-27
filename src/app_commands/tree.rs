@@ -22,7 +22,8 @@ use crate::interactions::{InteractionData, OptionData};
 use crate::internal::RwLock;
 use crate::registry::{FnItem, IntoHandlerResult};
 use crate::state::State;
-use crate::{Client, Interaction};
+use crate::utils::IntoNullableId;
+use crate::{Client, Guild, Interaction};
 
 const MAX_COMMANDS: usize = 100;
 const MAX_CONTEXT_MENUS: usize = 5;
@@ -410,8 +411,8 @@ impl CommandTree {
     }
 
     /// Removes all commands of a guild, or with `None` all global ones. Await it to do so.
-    pub fn clear_commands<G: Snowflake>(&self, guild: impl Into<Option<G>>) -> ClearCommands {
-        ClearCommands::new(self.inner.clone(), guild.into().map(|guild| guild.id()))
+    pub fn clear_commands(&self, guild: impl IntoNullableId<Guild>) -> ClearCommands {
+        ClearCommands::new(self.inner.clone(), guild.into_nullable_id())
     }
 
     /// The command with a name. Give the [`type_`](GetCommand::type_) for a context menu.
