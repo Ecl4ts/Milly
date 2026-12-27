@@ -50,7 +50,7 @@ async fn start(mock: &Mock) -> Bot {
     let mut intents = Intents::default();
     intents.message_content = true;
     let bot = commands::Bot::new("!", intents);
-    let _ = (*bot).clone().api_base(mock.api_base()).gateway_url(mock.gateway_url());
+    let _ = bot.clone().api_base(mock.api_base()).gateway_url(mock.gateway_url());
     let runner = bot.clone();
     tokio::spawn(async move { runner.start("token").await });
     mock.on("POST", "/channels/{id}/messages", |request| {

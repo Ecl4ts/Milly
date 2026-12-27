@@ -81,6 +81,14 @@ pub(crate) struct Presence {
     pub(crate) activities: Arc<[ActivityTypes]>,
 }
 
+impl Presence {
+    /// The bot's own presence, after changing it.
+    pub(crate) fn own(status: Status, activity: Option<ActivityTypes>) -> Arc<Self> {
+        let client_status = ClientStatus { status, ..ClientStatus::default() };
+        Arc::new(Self { client_status, activities: activity.into_iter().collect() })
+    }
+}
+
 /// A presence as Discord sends it, in PRESENCE_UPDATE, GUILD_CREATE and GUILD_MEMBERS_CHUNK.
 #[derive(Deserialize)]
 pub(crate) struct PresencePayload {

@@ -66,7 +66,7 @@ handle!(Emoji => EmojiData);
 asset_mixin!(Emoji);
 
 impl Emoji {
-    fn new(state: &State, guild_id: u64, mut data: EmojiData) -> Self {
+    pub(crate) fn new(state: &State, guild_id: u64, mut data: EmojiData) -> Self {
         data.guild_id = guild_id;
         Self { state: state.clone(), data: Arc::new(data) }
     }
@@ -156,7 +156,7 @@ impl PartialEq<PartialEmoji> for Emoji {
 }
 
 /// The ID of the application, which is known once the client has logged in.
-fn application_id(state: &State) -> Result<u64> {
+pub(crate) fn application_id(state: &State) -> Result<u64> {
     match state.application_id.load(Ordering::Relaxed) {
         0 => Err(Error::MissingApplicationID),
         id => Ok(id),

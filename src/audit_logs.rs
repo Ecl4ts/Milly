@@ -19,12 +19,13 @@ use crate::member::MemberOrUser;
 use crate::onboarding::{OnboardingPrompt, OnboardingPromptOption};
 use crate::user::{User, UserData};
 use crate::utils::{AsyncIterator, DateTime};
+use crate::webhook::{Webhook, WebhookData};
 use crate::{
     Channel, Colour, Emoji, ForumTag, Guild, GuildSticker, Invite, PartialEmoji, PermissionOverwrite,
     Permissions, Role, ScheduledEvent, StageInstance, Thread,
 };
 
-use stand_ins::{AppCommand, AppCommandPermissions, Webhook};
+use stand_ins::{AppCommand, AppCommandPermissions};
 
 /// discord.py's `Union[T, Object]`: a model from the cache, or only an ID if it is not there, for
 /// example because it was deleted.
@@ -1186,7 +1187,7 @@ struct Page {
     #[serde(deserialize_with = "internal::lenient")]
     auto_moderation_rules: Vec<AutoModRulePayload>,
     #[serde(deserialize_with = "internal::lenient")]
-    webhooks: Vec<Webhook>,
+    webhooks: Vec<WebhookData>,
 }
 
 builder! {
@@ -1236,13 +1237,14 @@ impl AuditLogs {
                 let state = &guild.state;
                 let users = page.users.into_iter().map(|user| User::new(state, Arc::new(user)));
                 let integrations = page.integrations.into_iter();
+                let webhooks = page.webhooks.into_iter();
                 let rules = page.auto_moderation_rules.into_iter();
                 let related = Arc::new(Related {
                     users: users.collect(),
                     integrations: integrations.map(|data| PartialIntegration::new(&guild, data)).collect(),
                     app_commands: page.application_commands,
                     automod_rules: rules.map(|rule| AutoModRule::new(&guild, rule)).collect(),
-                    webhooks: page.webhooks,
+                    webhooks: webhooks.map(|data| Webhook::from_state(state, data)).collect(),
                 });
 
                 let mut entries = page.audit_log_entries;
@@ -1287,27 +1289,6 @@ impl Guild {
 /// has the same name, and delete this module.
 pub(crate) mod stand_ins {
     use super::*;
-
-    /// A webhook that an audit log entry is about.
-    #[derive(Clone, Debug, Deserialize)]
-    pub struct Webhook {
-        /// The ID of the webhook.
-        #[serde(deserialize_with = "internal::id")]
-        pub id: u64,
-        /// The type of webhook.
-        #[serde(rename = "type", default)]
-        pub type_: WebhookType,
-        /// The name of the webhook.
-        #[serde(default)]
-        pub name: Option<String>,
-        /// The guild of the webhook.
-        #[serde(default, deserialize_with = "internal::opt_id")]
-        pub guild_id: Option<u64>,
-        /// The channel that the webhook posts to.
-        #[serde(default, deserialize_with = "internal::opt_id")]
-        pub channel_id: Option<u64>,
-    }
-    handle!(@id Webhook);
 
     /// An application command that an audit log entry is about.
     #[derive(Clone, Debug, Deserialize)]

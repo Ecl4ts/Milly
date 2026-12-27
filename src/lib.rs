@@ -73,6 +73,7 @@ mod reaction;
 mod role;
 mod scheduled_event;
 mod shard;
+mod sku;
 mod soundboard;
 mod stage_instance;
 mod state;
@@ -81,7 +82,9 @@ mod team;
 mod template;
 mod threads;
 mod user;
+mod webhook;
 mod welcome_screen;
+mod widget;
 
 pub mod abc;
 pub mod app_commands;
@@ -132,6 +135,7 @@ pub use primary_guild::PrimaryGuild;
 pub use reaction::*;
 pub use role::*;
 pub use scheduled_event::*;
+pub use sku::*;
 pub use soundboard::*;
 pub use stage_instance::*;
 pub use sticker::*;
@@ -139,7 +143,9 @@ pub use team::{Team, TeamMember};
 pub use template::*;
 pub use threads::*;
 pub use user::*;
+pub use webhook::*;
 pub use welcome_screen::*;
+pub use widget::*;
 
 #[doc(hidden)]
 pub mod __private {

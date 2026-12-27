@@ -302,7 +302,7 @@ impl Asset {
         Self { url, ..self.clone() }
     }
 
-    /// Changes several properties at once. Finish with [`build`](Replace::build).
+    /// Changes several properties at once. Finish with `build()`.
     ///
     /// ```no_run
     /// # fn f(asset: discord::Asset) -> discord::Result<()> {

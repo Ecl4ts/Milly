@@ -116,19 +116,26 @@ impl From<Value> for Body {
     }
 }
 
+/// What a request is authorised with.
+enum Auth {
+    /// The token of the client, if it has one.
+    Client,
+    None,
+    Token(Arc<str>),
+}
+
 /// A request that has not been sent yet.
-#[derive(Clone, Debug)]
 pub(crate) struct Request {
     route: Route,
     body: Body,
     query: Vec<(&'static str, String)>,
     reason: Option<String>,
-    auth: bool,
+    auth: Auth,
 }
 
 impl From<Route> for Request {
     fn from(route: Route) -> Self {
-        Self { route, body: Body::None, query: Vec::new(), reason: None, auth: true }
+        Self { route, body: Body::None, query: Vec::new(), reason: None, auth: Auth::Client }
     }
 }
 
@@ -166,7 +173,12 @@ impl Request {
     }
     /// Sends the request without the bot token, for endpoints authorised by a webhook or interaction token.
     pub(crate) fn no_auth(mut self) -> Self {
-        self.auth = false;
+        self.auth = Auth::None;
+        self
+    }
+    /// Sends the request with another bot's token.
+    pub(crate) fn auth(mut self, token: Arc<str>) -> Self {
+        self.auth = Auth::Token(token);
         self
     }
 }
@@ -538,7 +550,12 @@ impl HTTPClient {
 
         let options = self.options();
         let mut headers = HeaderMap::new();
-        if let Some(token) = self.token().filter(|_| auth) {
+        let token = match auth {
+            Auth::Client => self.token(),
+            Auth::None => None,
+            Auth::Token(token) => Some(token),
+        };
+        if let Some(token) = token {
             let mut value = HeaderValue::try_from(format!("Bot {token}"))?;
             value.set_sensitive(true);
             headers.insert(AUTHORIZATION, value);

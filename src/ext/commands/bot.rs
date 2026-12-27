@@ -41,6 +41,8 @@ impl Deref for Bot {
     }
 }
 
+crate::client::client_options!(Bot);
+
 impl Bot {
     /// Creates a bot. Everything marked with `#[bot::command]`, `#[bot::event]` and so on is added
     /// to it.

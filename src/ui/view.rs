@@ -392,7 +392,7 @@ pub trait ViewState: Sized + Send + Sync + 'static {
     }
 }
 
-/// A view without state, for building one by hand with [`View::add_item`].
+/// A view without state, for building one by hand with [`AnyView::add_item`].
 impl ViewState for () {}
 
 type Address = (usize, TypeId);

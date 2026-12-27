@@ -1,6 +1,10 @@
 //! The requests that channels can make: creating, editing, moving and purging them.
 
+use std::sync::Arc;
 use std::time::Duration;
+
+use serde::Deserialize;
+use serde_json::value::RawValue;
 
 use crate::abc::{self, Snowflake, SnowflakeTime};
 use crate::channel::*;
@@ -8,7 +12,8 @@ use crate::emoji::EmojiInputType;
 use crate::enums::{ChannelType, ForumLayoutType, ForumOrderType, VideoQualityMode};
 use crate::errors::{Error, Result};
 use crate::guild_channel::OverwriteTarget;
-use crate::internal::JsonMap;
+use crate::http::MessageParams;
+use crate::internal::{JsonMap, id_strings};
 use crate::message::{Message, MessageData};
 use crate::partial_emoji::PartialEmoji;
 use crate::state::State;
@@ -922,5 +927,264 @@ impl ForumChannel {
     /// The name can have up to 20 characters.
     pub fn create_tag(&self, name: impl Into<String>) -> CreateTag {
         CreateTag::new(self.clone(), ForumTag::new(name))
+    }
+}
+
+builder! {
+    /// The request made by [`TextChannel::create_thread`].
+    pub struct CreateThread => Thread {
+        [channel: TextChannel, name: String],
+        /// The message to start the thread from. Without it, the thread is not attached to a message.
+        message: [id] u64,
+        /// The minutes without activity after which the thread is hidden: 60, 1440, 4320 or 10080. The
+        /// default is the channel's.
+        auto_archive_duration: [set] u32,
+        /// The type, [`ChannelType::PrivateThread`] by default. Ignored if there is a `message`, because
+        /// such threads are always public.
+        type_: [set] ChannelType,
+        /// Whether members can add others, which is the default. Only for private threads.
+        invitable: [set] bool,
+        /// The seconds that members have to wait between messages, up to 21600.
+        slowmode_delay: [set] u32,
+        /// The reason shown in the audit log.
+        reason: [into] String,
+    }
+}
+
+impl CreateThread {
+    async fn run(self) -> Result<Thread> {
+        let channel = self.channel;
+        let default = channel.default_auto_archive_duration;
+        let mut payload = JsonMap::new();
+        payload
+            .put("name", self.name)
+            .put("auto_archive_duration", self.auto_archive_duration.unwrap_or(default))
+            .put("rate_limit_per_user", self.slowmode_delay);
+        let route = if let Some(message_id) = self.message {
+            route!(POST "/channels/{channel_id}/messages/{message_id}/threads",
+                channel_id = channel.id, message_id)
+        } else {
+            payload
+                .put("type", self.type_.unwrap_or(ChannelType::PrivateThread).value())
+                .put("invitable", self.invitable.unwrap_or(true));
+            route!(POST "/channels/{channel_id}/threads", channel_id = channel.id)
+        };
+        let route = route.body(payload).reason(self.reason);
+        let raw: Box<RawValue> = channel.guild.state.http.request(route).await?;
+        Thread::from_raw(&channel.guild, &raw)
+    }
+}
+
+/// What [`ForumChannel::create_thread`] returns.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct ThreadWithMessage {
+    /// The new thread.
+    pub thread: Thread,
+    /// Its first message.
+    pub message: Message,
+}
+
+/// The request made by [`ForumChannel::create_thread`].
+#[must_use = "a request does nothing until it is awaited"]
+pub struct CreateForumThread {
+    forum: ForumChannel,
+    channel: JsonMap,
+    params: MessageParams,
+    reason: Option<String>,
+}
+message_setters!(CreateForumThread: tts, embed, embeds, file, files, stickers, allowed_mentions, mention_author,
+    view, suppress_embeds, silent);
+
+impl CreateForumThread {
+    /// The text of the first message.
+    pub fn content(mut self, content: impl ToString) -> Self {
+        self.params.set_content(content);
+        self
+    }
+
+    /// The minutes without activity after which the thread is hidden: 60, 1440, 4320 or 10080. The default
+    /// is the forum's.
+    pub fn auto_archive_duration(mut self, minutes: u32) -> Self {
+        self.channel.put("auto_archive_duration", minutes);
+        self
+    }
+
+    /// The seconds that members have to wait between messages, up to 21600.
+    pub fn slowmode_delay(mut self, seconds: u32) -> Self {
+        self.channel.put("rate_limit_per_user", seconds);
+        self
+    }
+
+    /// The forum tags to put on the thread, at most 5.
+    pub fn applied_tags(mut self, tags: impl IntoIterator<Item = impl Snowflake>) -> Self {
+        self.channel.put("applied_tags", id_strings(tags.into_iter().map(|tag| tag.id())));
+        self
+    }
+
+    /// The reason shown in the audit log.
+    pub fn reason(mut self, reason: impl Into<String>) -> Self {
+        self.reason = Some(reason.into());
+        self
+    }
+
+    async fn run(mut self) -> Result<ThreadWithMessage> {
+        #[derive(Deserialize)]
+        struct WithMessage {
+            message: MessageData,
+        }
+        let guild = &self.forum.guild;
+        let state = &guild.state;
+        let view = self.params.view.clone().flatten();
+        self.params.channel_payload = Some(self.channel);
+        let body = self.params.into_body(state.allowed_mentions().as_ref())?;
+        let route = route!(POST "/channels/{channel_id}/threads", channel_id = self.forum.id);
+        let route = route.query("use_nested_fields", 1).body(body).reason(self.reason);
+        let raw: Box<RawValue> = state.http.request(route).await?;
+        let thread = Thread::from_raw(guild, &raw)?;
+        let WithMessage { message } = serde_json::from_str(raw.get())?;
+        let message = Message::new(state, thread.clone().into(), Arc::new(message));
+        if let Some(view) = view {
+            view.0.attached(state, Some(message.id));
+        }
+        Ok(ThreadWithMessage { thread, message })
+    }
+}
+impl IntoFuture for CreateForumThread {
+    type Output = Result<ThreadWithMessage>;
+    type IntoFuture = crate::internal::BoxFuture<'static, Self::Output>;
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(self.run())
+    }
+}
+
+builder! {
+    /// The archived threads returned by [`TextChannel::archived_threads`] and
+    /// [`ForumChannel::archived_threads`].
+    pub struct ArchivedThreads => stream Thread {
+        [guild: Guild, channel_id: u64, private: bool, joined: bool],
+        /// How many threads to fetch, 100 by default. `None` fetches all of them.
+        limit: [nullable] usize,
+        /// Only fetches threads that were archived before this time. A model stands for the time when it
+        /// was created.
+        before: [into] SnowflakeTime,
+    }
+}
+
+impl ArchivedThreads {
+    /// Fetches the threads page by page, when they are needed.
+    pub fn stream(self) -> AsyncIterator<Thread> {
+        let Self { guild, channel_id, private, joined, .. } = self;
+        let before = self.before.map(|before| match joined {
+            true => before.to_id(false).to_string(),
+            false => before.to_time().to_rfc3339(),
+        });
+        AsyncIterator::pages((before, self.limit.unwrap_or(Some(100))), move |(before, limit)| {
+            let guild = guild.clone();
+            async move {
+                #[derive(Deserialize)]
+                struct Page {
+                    #[serde(default)]
+                    threads: Vec<Box<RawValue>>,
+                    #[serde(default)]
+                    has_more: bool,
+                }
+                if joined && !private {
+                    return Err(Error::value("Cannot retrieve joined public archived threads"));
+                }
+                if limit == Some(0) {
+                    return Ok((Vec::new(), None));
+                }
+                // Discord does not accept a limit of 1.
+                let retrieve = limit.map_or(100, |limit| limit.clamp(2, 100));
+                let route = if joined {
+                    route!(GET "/channels/{channel_id}/users/@me/threads/archived/private", channel_id)
+                } else if private {
+                    route!(GET "/channels/{channel_id}/threads/archived/private", channel_id)
+                } else {
+                    route!(GET "/channels/{channel_id}/threads/archived/public", channel_id)
+                };
+                let request = route.query("limit", retrieve).opt_query("before", before);
+                let page: Page = guild.state.http.request(request).await?;
+                let mut threads = Vec::with_capacity(page.threads.len());
+                for raw in &page.threads {
+                    threads.push(Thread::from_raw(&guild, raw)?);
+                }
+                threads.truncate(limit.unwrap_or(usize::MAX));
+                let limit = limit.map(|limit| limit - threads.len());
+                let last = threads.last().filter(|_| page.has_more && limit != Some(0));
+                let next = last.map(|thread| match joined {
+                    true => thread.id.to_string(),
+                    false => thread.archive_timestamp.to_rfc3339(),
+                });
+                Ok((threads, next.map(|before| (Some(before), limit))))
+            }
+        })
+    }
+}
+
+impl TextChannel {
+    /// Starts a thread. By default it is private and not attached to a message.
+    ///
+    /// Needs the `create_public_threads` permission, or `create_private_threads` for private ones.
+    ///
+    /// ```no_run
+    /// # use discord::prelude::*;
+    /// # async fn f(channel: discord::TextChannel) -> discord::Result<()> {
+    /// let thread = channel.create_thread("Questions").type_(discord::ChannelType::PublicThread).await?;
+    /// thread.send("Ask here").await?;
+    /// # Ok(()) }
+    /// ```
+    pub fn create_thread(&self, name: impl Into<String>) -> CreateThread {
+        CreateThread::new(self.clone(), name.into())
+    }
+
+    /// Fetches the archived threads, most recently archived first. Needs `read_message_history`, and
+    /// `manage_threads` for [`private`](ArchivedThreads::private) threads.
+    pub fn archived_threads(&self) -> ArchivedThreads {
+        ArchivedThreads::new(self.guild.clone(), self.id, false, false)
+    }
+}
+
+impl ArchivedThreads {
+    /// Fetches private threads instead of public ones. Forums do not have any.
+    pub fn private(mut self, private: bool) -> Self {
+        self.private = private;
+        self
+    }
+
+    /// Only fetches private threads that the bot joined. Needs `private`, but not the `manage_threads`
+    /// permission.
+    pub fn joined(mut self, joined: bool) -> Self {
+        self.joined = joined;
+        self
+    }
+}
+
+impl ForumChannel {
+    /// Creates a thread with a first message, which needs a content, an embed, a file, a sticker or a view.
+    ///
+    /// Needs the `send_messages` permission.
+    ///
+    /// ```no_run
+    /// # async fn f(forum: discord::ForumChannel) -> discord::Result<()> {
+    /// let created = forum.create_thread("Help").content("It does not work").await?;
+    /// println!("{} {}", created.thread, created.message.jump_url());
+    /// # Ok(()) }
+    /// ```
+    pub fn create_thread(&self, name: impl Into<String>) -> CreateForumThread {
+        let mut channel = JsonMap::new();
+        channel
+            .put("name", name.into())
+            .put("auto_archive_duration", self.default_auto_archive_duration)
+            .put("rate_limit_per_user", None::<u32>)
+            .put("type", ChannelType::PublicThread.value());
+        let (forum, params) = (self.clone(), MessageParams::default());
+        CreateForumThread { forum, channel, params, reason: None }
+    }
+
+    /// Fetches the archived threads, most recently archived first. Needs `read_message_history`.
+    pub fn archived_threads(&self) -> ArchivedThreads {
+        ArchivedThreads::new(self.guild.clone(), self.id, false, false)
     }
 }

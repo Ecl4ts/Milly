@@ -27,7 +27,7 @@ use crate::role::RoleData;
 use crate::shard::ShardManager;
 use crate::threads::{Thread, ThreadData};
 use crate::user::{ClientUser, ClientUserData, User, UserData};
-use crate::{Interaction, Object, Result};
+use crate::{ActivityTypes, Error, Interaction, Object, Result};
 
 /// The connection that models use to make requests and look things up. Models hold a clone; the
 /// cache itself never does, so there are no reference cycles.
@@ -42,7 +42,9 @@ pub(crate) struct Options {
     pub(crate) heartbeat_timeout: Duration,
     pub(crate) guild_ready_timeout: Duration,
     pub(crate) enable_debug_events: bool,
+    pub(crate) enable_raw_presences: Option<bool>,
     pub(crate) status: Option<Status>,
+    pub(crate) activity: Option<ActivityTypes>,
     pub(crate) allowed_mentions: Option<crate::AllowedMentions>,
     pub(crate) gateway_url: String,
 }
@@ -53,15 +55,33 @@ impl Options {
     }
     /// The presence to identify with, if one was chosen.
     pub(crate) fn presence(&self) -> Option<serde_json::Value> {
-        let status = self.status?;
-        // Discord only accepts "invisible" for looking offline.
-        let status = if status == Status::Offline { Status::Invisible } else { status };
-        Some(serde_json::json!({ "since": null, "activities": [], "status": status, "afk": false }))
+        if self.status.is_none() && self.activity.is_none() {
+            return None;
+        }
+        Some(presence_payload(self.activity.as_ref(), self.status.unwrap_or(Status::Online)))
     }
+
+    /// Finds options that contradict each other.
+    pub(crate) fn verify(&self) -> Result<()> {
+        if self.chunk_guilds_at_startup == Some(true) && !self.intents.members {
+            return Err(Error::value("Intents.members must be enabled to chunk guilds at startup."));
+        }
+        self.member_cache_flags.map_or(Ok(()), |flags| flags.verify_intents(&self.intents))
+    }
+
     #[allow(dead_code)]
     pub(crate) fn chunk_guilds(&self) -> bool {
         self.chunk_guilds_at_startup.unwrap_or(self.intents.members)
     }
+}
+
+/// A presence as the gateway wants it.
+pub(crate) fn presence_payload(activity: Option<&ActivityTypes>, status: Status) -> serde_json::Value {
+    // Discord only accepts "invisible" for looking offline.
+    let status = if status == Status::Offline { Status::Invisible } else { status };
+    let since = if status == Status::Idle { crate::utils::utcnow().timestamp_millis() } else { 0 };
+    let activities: Vec<_> = activity.map(ActivityTypes::to_dict).into_iter().collect();
+    serde_json::json!({ "since": since, "activities": activities, "status": status, "afk": false })
 }
 
 /// A guild in the cache.
@@ -107,6 +127,10 @@ impl UserTable {
         self.map.get(&id).cloned()
     }
 
+    pub(crate) fn all(&self) -> Vec<Arc<UserData>> {
+        self.map.values().cloned().collect()
+    }
+
     /// Drops users that no member, channel or handle refers to.
     pub(crate) fn sweep(&mut self) {
         self.map.retain(|_, user| Arc::strong_count(user) > 1);
@@ -147,6 +171,9 @@ pub(crate) struct ConnectionState {
     pub(crate) user: RwLock<Option<Arc<ClientUserData>>>,
     /// 0 until known.
     pub(crate) application_id: AtomicU64,
+    pub(crate) application_flags: AtomicU64,
+    /// What `application()` is made from. An `AppInfo` in here would point back at the state.
+    pub(crate) application: RwLock<Option<Arc<str>>>,
     pub(crate) ready: watch::Sender<bool>,
     pub(crate) closed: watch::Sender<bool>,
     /// The `commands::Bot` built on this client, if there is one.
@@ -174,7 +201,9 @@ impl ConnectionState {
                 heartbeat_timeout: Duration::from_secs(60),
                 guild_ready_timeout: Duration::from_secs(2),
                 enable_debug_events: false,
+                enable_raw_presences: None,
                 status: None,
+                activity: None,
                 allowed_mentions: None,
                 gateway_url: "wss://gateway.discord.gg/".to_owned(),
             }),
@@ -184,6 +213,8 @@ impl ConnectionState {
             view_store: Default::default(),
             user: RwLock::new(None),
             application_id: AtomicU64::new(0),
+            application_flags: AtomicU64::new(0),
+            application: RwLock::default(),
             ready: watch::Sender::new(false),
             closed: watch::Sender::new(false),
             bot: OnceLock::new(),

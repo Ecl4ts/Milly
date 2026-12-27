@@ -1,5 +1,6 @@
 //! Channels.
 
+use std::collections::HashMap;
 use std::fmt;
 use std::ops::Deref;
 use std::sync::Arc;
@@ -7,13 +8,21 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::Deserialize;
 
+use crate::abc::{GuildChannel as _, Snowflake};
+use crate::asset::Asset;
 use crate::enums::{ChannelType, VideoQualityMode};
+use crate::errors::Result;
+use crate::guild_channel::members_who_can_read;
 use crate::internal;
 use crate::internal::JsonMap;
 use crate::state::State;
 use crate::threads::Thread;
 use crate::user::{User, UserData};
-use crate::{ChannelFlags, EmojiInputType, Guild, Object, PartialEmoji};
+use crate::utils::{DateTime, snowflake_time};
+use crate::{
+    ChannelFlags, EmojiInputType, Guild, Member, Message, Object, PartialEmoji, PartialMessage, Permissions,
+    VoiceState,
+};
 
 /// An ID that changes in place, such as the last message of a channel. Zero means none.
 #[derive(Debug, Default)]
@@ -843,5 +852,288 @@ impl ForumChannelData {
     /// The emoji that is offered as the first reaction to a thread.
     pub fn default_reaction_emoji(&self) -> Option<PartialEmoji> {
         self.default_reaction_emoji.as_ref()?.emoji()
+    }
+}
+
+macro_rules! message_channels {
+    ($($name:ident),*) => { $( impl $name {
+        /// The ID of the last message that was sent, which may have been deleted since.
+        pub fn last_message_id(&self) -> Option<u64> {
+            self.data.last_message_id.get()
+        }
+
+        /// The last message, if it is cached.
+        pub fn last_message(&self) -> Option<Message> {
+            self.guild.state.get_message(self.last_message_id()?)
+        }
+
+        /// Refers to a message in the channel without fetching it.
+        pub fn get_partial_message(&self, message_id: u64) -> PartialMessage {
+            PartialMessage::from_channel(self.clone().into(), message_id)
+        }
+    } )* };
+}
+message_channels!(TextChannel, VoiceChannel, StageChannel);
+
+macro_rules! private_channels {
+    ($($name:ident),*) => { $( impl $name {
+        /// When the channel was created.
+        pub fn created_at(&self) -> DateTime {
+            snowflake_time(self.id)
+        }
+
+        /// Refers to a message in the channel without fetching it.
+        pub fn get_partial_message(&self, message_id: u64) -> PartialMessage {
+            PartialMessage::from_channel(self.clone().into(), message_id)
+        }
+    } )* };
+}
+private_channels!(DMChannel, GroupChannel, PartialMessageable);
+
+macro_rules! thread_parents {
+    ($($name:ident),*) => { $( impl $name {
+        /// The cached members who can see the channel.
+        pub fn members(&self) -> Vec<Member> {
+            members_who_can_read(&self.guild, self)
+        }
+
+        /// The cached threads of the channel.
+        pub fn threads(&self) -> Vec<Thread> {
+            let mut threads = self.guild.threads();
+            threads.retain(|thread| thread.parent_id == self.id);
+            threads
+        }
+    } )* };
+}
+thread_parents!(TextChannel, ForumChannel);
+
+impl TextChannel {
+    /// Looks up a thread in the cache.
+    pub fn get_thread(&self, thread_id: u64) -> Option<Thread> {
+        self.guild.get_thread(thread_id)
+    }
+}
+
+impl ForumChannel {
+    /// Looks up a thread of the forum in the cache.
+    pub fn get_thread(&self, thread_id: u64) -> Option<Thread> {
+        self.guild.get_thread(thread_id).filter(|thread| thread.parent_id == self.id)
+    }
+
+    /// The ID of the last thread that was created, which may have been deleted since.
+    pub fn last_message_id(&self) -> Option<u64> {
+        self.data.last_message_id.get()
+    }
+}
+
+macro_rules! vocal_channels {
+    ($($name:ident),*) => { $( impl $name {
+        /// The cached members who are connected to the channel.
+        pub fn members(&self) -> Vec<Member> {
+            self.voice_states().keys().filter_map(|id| self.guild.get_member(*id)).collect()
+        }
+
+        /// The voice states of the people in the channel, by user ID. Unlike [`members`](Self::members)
+        /// this includes those who are not cached.
+        pub fn voice_states(&self) -> HashMap<u64, VoiceState> {
+            let store = self.guild.store.read();
+            let here = store.voice_states.iter().filter(|(_, state)| state.channel_id == Some(self.id));
+            here.map(|(id, state)| (*id, VoiceState::new(&self.guild, state.clone()))).collect()
+        }
+    } )* };
+}
+vocal_channels!(VoiceChannel, StageChannel);
+
+impl StageChannel {
+    fn members_by_state(&self, check: impl Fn(&VoiceState) -> bool) -> Vec<Member> {
+        let states = self.voice_states();
+        let matching = states.iter().filter(|(_, state)| check(state));
+        matching.filter_map(|(id, _)| self.guild.get_member(*id)).collect()
+    }
+
+    /// The members who asked to speak.
+    pub fn requesting_to_speak(&self) -> Vec<Member> {
+        self.members_by_state(|state| state.requested_to_speak_at.is_some())
+    }
+
+    /// The members who can speak.
+    pub fn speakers(&self) -> Vec<Member> {
+        self.members_by_state(|state| !state.suppress && state.requested_to_speak_at.is_none())
+    }
+
+    /// The members who only listen.
+    pub fn listeners(&self) -> Vec<Member> {
+        self.members_by_state(|state| state.suppress)
+    }
+
+    /// The connected members who moderate the stage, which takes the permissions in
+    /// [`Permissions::stage_moderator`].
+    pub fn moderators(&self) -> Vec<Member> {
+        let required = Permissions::stage_moderator();
+        let mut members = self.members();
+        members.retain(|member| self.permissions_for(member).is_superset(&required));
+        members
+    }
+}
+
+impl CategoryChannel {
+    fn children<T>(&self, choose: impl Fn(GuildChannel) -> Option<T>) -> Vec<T> {
+        let mut channels: Vec<_> = self.guild.store.read().channels.values().cloned().collect();
+        channels.retain(|channel| channel.category_id == Some(self.id));
+        channels
+            .sort_by_key(|c| (!matches!(c.kind, ChannelType::Text | ChannelType::News), c.position, c.id));
+        channels.into_iter().filter_map(|channel| choose(channel.with_guild(&self.guild))).collect()
+    }
+
+    /// The channels in the category, with the text channels first.
+    pub fn channels(&self) -> Vec<GuildChannel> {
+        self.children(Some)
+    }
+
+    /// The text channels in the category.
+    pub fn text_channels(&self) -> Vec<TextChannel> {
+        self.children(|c| if let GuildChannel::Text(c) = c { Some(c) } else { None })
+    }
+
+    /// The voice channels in the category.
+    pub fn voice_channels(&self) -> Vec<VoiceChannel> {
+        self.children(|c| if let GuildChannel::Voice(c) = c { Some(c) } else { None })
+    }
+
+    /// The stage channels in the category.
+    pub fn stage_channels(&self) -> Vec<StageChannel> {
+        self.children(|c| if let GuildChannel::Stage(c) = c { Some(c) } else { None })
+    }
+
+    /// The forum channels in the category.
+    pub fn forums(&self) -> Vec<ForumChannel> {
+        self.children(|c| if let GuildChannel::Forum(c) = c { Some(c) } else { None })
+    }
+}
+
+impl fmt::Display for DMChannel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.recipient() {
+            Some(user) => write!(f, "Direct Message with {user}"),
+            None => f.write_str("Direct Message with Unknown User"),
+        }
+    }
+}
+
+impl DMChannel {
+    /// Always [`ChannelType::Private`].
+    pub fn type_(&self) -> ChannelType {
+        ChannelType::Private
+    }
+
+    /// Always `None`: a direct message is not in a guild.
+    pub fn guild(&self) -> Option<Guild> {
+        None
+    }
+
+    /// The URL that opens the channel in the client.
+    pub fn jump_url(&self) -> String {
+        format!("https://discord.com/channels/@me/{}", self.id)
+    }
+
+    /// What anyone can do in a direct message: everything in [`Permissions::text`] except the things that
+    /// need a guild.
+    pub fn permissions_for(&self, _obj: impl Snowflake) -> Permissions {
+        Permissions::dm_permissions()
+    }
+}
+
+impl fmt::Display for GroupChannel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let names: Vec<_> = self.data.recipients.iter().map(|user| user.name.as_str()).collect();
+        match self.name.as_deref() {
+            Some(name) if !name.is_empty() => f.write_str(name),
+            _ if names.is_empty() => f.write_str("Unnamed"),
+            _ => f.write_str(&names.join(", ")),
+        }
+    }
+}
+
+impl GroupChannel {
+    /// Always [`ChannelType::Group`].
+    pub fn type_(&self) -> ChannelType {
+        ChannelType::Group
+    }
+
+    /// Always `None`: a group is not in a guild.
+    pub fn guild(&self) -> Option<Guild> {
+        None
+    }
+
+    /// The users in the group, not including the bot.
+    pub fn recipients(&self) -> Vec<User> {
+        self.data.recipients.iter().map(|user| User::new(&self.state, user.clone())).collect()
+    }
+
+    /// The user who owns the group, if they are in it.
+    pub fn owner(&self) -> Option<User> {
+        self.recipients().into_iter().find(|user| Some(user.id) == self.owner_id)
+    }
+
+    /// The icon, if there is one.
+    pub fn icon(&self) -> Option<Asset> {
+        let icon = self.data.icon.as_ref()?;
+        Some(Asset::from_icon(&self.state.http, self.id, icon, "channel"))
+    }
+
+    /// The URL that opens the channel in the client.
+    pub fn jump_url(&self) -> String {
+        format!("https://discord.com/channels/@me/{}", self.id)
+    }
+
+    /// What a user can do in the group. The owner can also remove others, which is `kick_members`.
+    pub fn permissions_for(&self, obj: impl Snowflake) -> Permissions {
+        let owner = Some(obj.id()) == self.owner_id;
+        Permissions::dm_permissions().mention_everyone(true).kick_members(owner)
+    }
+
+    /// Leaves the group.
+    pub async fn leave(&self) -> Result<()> {
+        let route = route!(DELETE "/channels/{channel_id}", channel_id = self.id);
+        self.state.http.execute(route).await
+    }
+}
+
+impl PartialMessageable {
+    /// Sets the guild the channel belongs to.
+    #[must_use]
+    pub fn guild_id(mut self, guild_id: u64) -> Self {
+        self.guild_id = Some(guild_id);
+        self
+    }
+
+    /// Sets the type of the channel.
+    #[must_use]
+    pub fn type_(mut self, type_: ChannelType) -> Self {
+        self.type_ = Some(type_);
+        self
+    }
+
+    /// The guild, if it is known and cached.
+    pub fn guild(&self) -> Option<Guild> {
+        self.state.get_guild(self.guild_id?)
+    }
+
+    /// The URL that opens the channel in the client.
+    pub fn jump_url(&self) -> String {
+        match self.guild_id {
+            Some(guild_id) => format!("https://discord.com/channels/{guild_id}/{}", self.id),
+            None => format!("https://discord.com/channels/@me/{}", self.id),
+        }
+    }
+
+    /// Text that mentions the channel.
+    pub fn mention(&self) -> String {
+        format!("<#{}>", self.id)
+    }
+
+    /// Always [`Permissions::none`], because nothing is known about the channel.
+    pub fn permissions_for(&self, _obj: impl Snowflake) -> Permissions {
+        Permissions::none()
     }
 }

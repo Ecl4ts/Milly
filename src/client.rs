@@ -3,18 +3,170 @@
 use std::any::{Any, TypeId};
 use std::fmt;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use crate::abc::Snowflake;
 use crate::backoff::ExponentialBackoff;
-use crate::channel::Channel;
+use crate::channel::{Channel, DMChannel, GuildChannel, PartialMessageable};
 use crate::errors::{ConnectionClosed, Error, PrivilegedIntentsRequired, Result};
 use crate::events::{self, Event, guarded};
 use crate::flags::Intents;
 use crate::gateway::{self, Exit, Session, Shard};
-use crate::state::{ConnectionState, State};
+use crate::member::Member;
+use crate::message::Message;
+use crate::object::Object;
+use crate::presences::Presence;
+use crate::state::{ConnectionState, State, presence_payload};
+use crate::ui::{AnyView, IntoView};
 use crate::user::{ClientUser, ClientUserData, User};
 use crate::utils::{self, LevelFilter, LogFormatter, LogHandler};
-use crate::{Guild, registry};
+use crate::{ActivityTypes, AllowedMentions, AppInfo, ApplicationFlags, Guild, Status, registry};
+
+/// The keyword arguments of discord.py's constructors. `Bot` only dereferences to `Client`, so both get
+/// their own copies.
+macro_rules! client_options {
+    ($name:ident) => {
+        /// Options. Chain them onto the new client, before it is started.
+        impl $name {
+            fn option(self, set: impl FnOnce(&mut $crate::state::Options)) -> Self {
+                set(&mut self.state.options.write());
+                self
+            }
+
+            fn http_option(self, set: impl FnOnce(&mut $crate::http::HTTPOptions)) -> Self {
+                self.state.http.configure(set);
+                self
+            }
+
+            /// Talks to a different API server, such as a rate limiting proxy or a test server. discord.py
+            /// does this by assigning to `http.Route.BASE`.
+            #[must_use]
+            pub fn api_base(self, url: impl Into<String>) -> Self {
+                self.http_option(|options| options.base = url.into())
+            }
+
+            /// Connects to a different gateway server.
+            #[must_use]
+            pub fn gateway_url(self, url: impl Into<String>) -> Self {
+                self.option(|options| options.gateway_url = url.into())
+            }
+
+            /// How many messages to keep in the cache: 1000 by default, and none with `None`.
+            #[must_use]
+            pub fn max_messages(self, max_messages: impl Into<Option<usize>>) -> Self {
+                // discord.py also takes 0 to mean the default.
+                let max = max_messages.into().map(|max| if max == 0 { 1000 } else { max });
+                self.option(|options| options.max_messages = max)
+            }
+
+            /// The number of the only shard to run, counted from 0. Needs
+            /// [`shard_count`](Self::shard_count) too.
+            #[must_use]
+            pub fn shard_id(self, shard_id: u16) -> Self {
+                *self.state.shards.shard_id.write() = Some(shard_id);
+                self
+            }
+
+            /// How many shards there are in total.
+            #[must_use]
+            pub fn shard_count(self, shard_count: u16) -> Self {
+                *self.state.shards.shard_count.write() = Some(shard_count);
+                self
+            }
+
+            /// The bot's application ID, if it differs from what Discord reports at login.
+            #[must_use]
+            pub fn application_id(self, application_id: u64) -> Self {
+                self.state.application_id.store(application_id, std::sync::atomic::Ordering::Relaxed);
+                self
+            }
+
+            /// Which members to cache. By default as many as the intents allow.
+            #[must_use]
+            pub fn member_cache_flags(self, flags: $crate::MemberCacheFlags) -> Self {
+                self.option(|options| options.member_cache_flags = Some(flags))
+            }
+
+            /// Whether to load all members of all guilds before the client counts as ready. On by default
+            /// if the `members` intent is.
+            #[must_use]
+            pub fn chunk_guilds_at_startup(self, chunk: bool) -> Self {
+                self.option(|options| options.chunk_guilds_at_startup = Some(chunk))
+            }
+
+            /// The status to start with.
+            #[must_use]
+            pub fn status(self, status: $crate::Status) -> Self {
+                self.option(|options| options.status = Some(status))
+            }
+
+            /// The activity to start with.
+            #[must_use]
+            pub fn activity(self, activity: impl Into<$crate::ActivityTypes>) -> Self {
+                self.option(|options| options.activity = Some(activity.into()))
+            }
+
+            /// Who messages may ping when they do not say so themselves.
+            #[must_use]
+            pub fn allowed_mentions(self, allowed_mentions: $crate::AllowedMentions) -> Self {
+                self.option(|options| options.allowed_mentions = Some(allowed_mentions))
+            }
+
+            /// How long Discord may stay silent before the connection counts as dead. 60 seconds by default.
+            #[must_use]
+            pub fn heartbeat_timeout(self, timeout: std::time::Duration) -> Self {
+                self.option(|options| options.heartbeat_timeout = timeout)
+            }
+
+            /// How long to wait for more guilds before the client counts as ready. 2 seconds by default.
+            #[must_use]
+            pub fn guild_ready_timeout(self, timeout: std::time::Duration) -> Self {
+                self.option(|options| options.guild_ready_timeout = timeout)
+            }
+
+            /// Trusts Discord's clock instead of this computer's for rate limits. On by default. Turn it off
+            /// only if this computer's clock is synchronised.
+            #[must_use]
+            pub fn assume_unsync_clock(self, assume: bool) -> Self {
+                self.http_option(|options| options.use_clock = !assume)
+            }
+
+            /// Fails with `Error::RateLimited` instead of waiting longer than this for a rate limit. Values
+            /// below 30 seconds count as 30.
+            #[must_use]
+            pub fn max_ratelimit_timeout(self, timeout: std::time::Duration) -> Self {
+                self.http_option(|options| options.max_ratelimit_timeout = Some(timeout.as_secs_f64()))
+            }
+
+            /// The address of an HTTP proxy.
+            #[must_use]
+            pub fn proxy(self, url: impl Into<String>) -> Self {
+                self.http_option(|options| options.proxy = Some(url.into()))
+            }
+
+            /// The name and password for the proxy.
+            #[must_use]
+            pub fn proxy_auth(self, login: impl Into<String>, password: impl Into<String>) -> Self {
+                self.http_option(|options| options.proxy_auth = Some((login.into(), password.into())))
+            }
+
+            /// Whether to send the `socket_raw_receive` and `socket_raw_send` events. Off by default.
+            #[must_use]
+            pub fn enable_debug_events(self, enable: bool) -> Self {
+                self.option(|options| options.enable_debug_events = enable)
+            }
+
+            /// Whether to send the `raw_presence_update` event. On by default if the `presences` intent is on
+            /// and `members` is off.
+            #[must_use]
+            pub fn enable_raw_presences(self, enable: bool) -> Self {
+                self.option(|options| options.enable_raw_presences = Some(enable))
+            }
+        }
+    };
+}
+pub(crate) use client_options;
 
 /// A connection to Discord. Cloning it is cheap, and clones are the same client.
 ///
@@ -38,30 +190,11 @@ impl Client {
         }
         Self { state: ConnectionState::new(intents) }
     }
+}
 
-    /// Talks to a different API server, such as a rate limiting proxy or a test server. discord.py
-    /// does this by assigning to `http.Route.BASE`.
-    #[must_use]
-    pub fn api_base(self, url: impl Into<String>) -> Self {
-        let url = url.into();
-        self.state.http.configure(|options| options.base = url);
-        self
-    }
+client_options!(Client);
 
-    /// Connects to a different gateway server.
-    #[must_use]
-    pub fn gateway_url(self, url: impl Into<String>) -> Self {
-        self.state.options.write().gateway_url = url.into();
-        self
-    }
-
-    /// How long to wait for more guilds before the client counts as ready. 2 seconds by default.
-    #[must_use]
-    pub fn guild_ready_timeout(self, timeout: Duration) -> Self {
-        self.state.options.write().guild_ready_timeout = timeout;
-        self
-    }
-
+impl Client {
     /// The bot's own user.
     ///
     /// # Panics
@@ -103,6 +236,131 @@ impl Client {
     /// Looks up a user in the cache.
     pub fn get_user(&self, id: u64) -> Option<User> {
         self.state.get_user(id)
+    }
+
+    /// The users in the cache.
+    pub fn users(&self) -> Vec<User> {
+        let users = self.state.cache.users.lock().all();
+        users.into_iter().map(|user| User::new(&self.state, user)).collect()
+    }
+
+    /// The most recently used private channels, at most 128.
+    pub fn private_channels(&self) -> Vec<Channel> {
+        let channels: Vec<_> = self.state.cache.private_channels.lock().iter().cloned().collect();
+        channels.iter().map(|channel| channel.with_state(&self.state)).collect()
+    }
+
+    /// Every message in the cache, oldest first.
+    pub fn cached_messages(&self) -> Vec<Message> {
+        let messages: Vec<_> = self.state.cache.messages.lock().iter().cloned().collect();
+        messages.into_iter().map(|message| Message::resolve(&self.state, message)).collect()
+    }
+
+    /// The channels of all guilds.
+    pub fn get_all_channels(&self) -> impl Iterator<Item = GuildChannel> + use<> {
+        self.guilds().into_iter().flat_map(|guild| guild.channels())
+    }
+
+    /// The members of all guilds. Someone in several guilds appears once for each.
+    pub fn get_all_members(&self) -> impl Iterator<Item = Member> + use<> {
+        self.guilds().into_iter().flat_map(|guild| guild.members())
+    }
+
+    /// Makes a handle on a channel from its ID alone, to send messages without the channel being cached.
+    /// Add what you know with [`guild_id`](PartialMessageable::guild_id) and
+    /// [`type_`](PartialMessageable::type_).
+    pub fn get_partial_messageable(&self, id: u64) -> PartialMessageable {
+        PartialMessageable { state: self.state.clone(), object: Object::new(id), guild_id: None, type_: None }
+    }
+
+    /// Returns the direct message channel with a user, creating it if needed. Usually you can just send to
+    /// the user instead.
+    pub async fn create_dm(&self, user: impl Snowflake) -> Result<DMChannel> {
+        self.state.open_dm(user.id()).await
+    }
+
+    /// What the client asked Discord to send.
+    pub fn intents(&self) -> Intents {
+        self.state.options.read().intents
+    }
+
+    /// The bot's application, as it was at login. [`application_info`](Self::application_info) fetches it
+    /// again.
+    pub fn application(&self) -> Option<AppInfo> {
+        let text = self.state.application.read().clone()?;
+        AppInfo::from_json(&self.state, &text).ok()
+    }
+
+    /// The bot's application ID, once it is known.
+    pub fn get_application_id(&self) -> Option<u64> {
+        Some(self.state.application_id.load(Ordering::Relaxed)).filter(|id| *id != 0)
+    }
+
+    /// The flags of the bot's application.
+    pub fn application_flags(&self) -> ApplicationFlags {
+        ApplicationFlags::from_value(self.state.application_flags.load(Ordering::Relaxed))
+    }
+
+    /// The activity that the client starts with.
+    pub fn get_activity(&self) -> Option<ActivityTypes> {
+        self.state.options.read().activity.clone()
+    }
+
+    /// Sets the activity for the next time the client connects. Use
+    /// [`change_presence`](Self::change_presence) while it is connected.
+    pub fn set_activity(&self, activity: Option<ActivityTypes>) {
+        self.state.options.write().activity = activity;
+    }
+
+    /// The status that the client starts with.
+    pub fn get_status(&self) -> Status {
+        self.state.options.read().status.unwrap_or(Status::Online)
+    }
+
+    /// Sets the status for the next time the client connects. Use
+    /// [`change_presence`](Self::change_presence) while it is connected.
+    pub fn set_status(&self, status: Status) {
+        self.state.options.write().status = Some(status);
+    }
+
+    /// Who messages may ping when they do not say so themselves.
+    pub fn get_allowed_mentions(&self) -> Option<AllowedMentions> {
+        self.state.allowed_mentions()
+    }
+
+    /// Changes who messages may ping when they do not say so themselves.
+    pub fn set_allowed_mentions(&self, allowed_mentions: Option<AllowedMentions>) {
+        self.state.options.write().allowed_mentions = allowed_mentions;
+    }
+
+    /// Changes what the bot is doing. What you leave out is reset: no activity, and online.
+    ///
+    /// ```no_run
+    /// # use discord::prelude::*;
+    /// # async fn f(bot: Bot) -> discord::Result<()> {
+    /// bot.change_presence().activity(discord::Game::new("chess")).status(discord::Status::Idle).await?;
+    /// # Ok(()) }
+    /// ```
+    pub fn change_presence(&self) -> ChangePresence {
+        ChangePresence::new(self.state.clone())
+    }
+
+    /// The persistent views that are waiting for interactions.
+    pub fn persistent_views(&self) -> Vec<AnyView> {
+        self.state.view_store.persistent_views()
+    }
+
+    /// Listens to a persistent view that was sent earlier, usually before a restart. The view needs no
+    /// timeout and a custom ID on every item.
+    pub fn add_view(&self, view: impl IntoView) -> AddView {
+        AddView::new(self.state.clone(), view.into_view())
+    }
+
+    /// Forgets everything, so that a closed client can start again.
+    pub fn clear(&self) {
+        self.state.closed.send_replace(false);
+        self.state.ready.send_replace(false);
+        self.state.clear();
     }
 
     /// Seconds between a heartbeat and Discord's reply. Infinite if there was none yet.
@@ -183,11 +441,31 @@ impl Client {
 
     /// Checks the token and fetches the bot's own user, without connecting to the gateway.
     pub async fn login(&self, token: impl AsRef<str>) -> Result<()> {
+        self.state.options.read().verify()?;
+        if self.state.shards.shard_id.read().is_some() && self.state.shards.shard_count.read().is_none() {
+            return Err(Error::client("When passing manual shard_id, you must provide a shard_count."));
+        }
         log::info!("logging in using static token");
         let text: Box<serde_json::value::RawValue> =
             self.state.http.static_login(token.as_ref().trim()).await?;
         let user = ClientUserData::from_json(text.get())?;
         *self.state.user.write() = Some(Arc::new(user));
+        let text = self.application_text().await?;
+        let application = AppInfo::from_json(&self.state, text.get())?;
+        *self.state.application.write() = Some(text.get().into());
+        // Relaxed is enough: these are numbers on their own. An ID that was chosen stays.
+        let _ = self.state.application_id.compare_exchange(
+            0,
+            application.id,
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+        );
+        self.state.application_flags.store(application.flags().value(), Ordering::Relaxed);
+        if application.interactions_endpoint_url.is_some() {
+            log::warn!(
+                "Application has an interaction endpoint URL set, this means registered components and app commands will not be received by the library."
+            );
+        }
         let hook = self.state.setup_hook.read().clone();
         if let Some(hook) = hook {
             guarded(hook(self, &())).await?;
@@ -281,6 +559,68 @@ impl Client {
     pub async fn close(&self) {
         self.state.closed.send_replace(true);
         self.state.ready.send_replace(false);
+    }
+}
+
+builder! {
+    /// The request made by [`Client::change_presence`].
+    pub struct ChangePresence => () {
+        [state: State],
+        /// What the bot is doing.
+        activity: [into] ActivityTypes,
+        /// The bot's status. Online by default.
+        status: [set] Status,
+    }
+}
+
+impl ChangePresence {
+    async fn run(self) -> Result<()> {
+        let status = self.status.unwrap_or(Status::Online);
+        let presence = presence_payload(self.activity.as_ref(), status);
+        let shards: Vec<_> = self.state.shards.shards.read().values().cloned().collect();
+        if shards.is_empty() {
+            return Err(Error::client("The client is not connected"));
+        }
+        for shard in shards {
+            shard.send(&serde_json::json!({ "op": 3, "d": presence })).await?;
+        }
+        // Discord does not report the bot's own presence back.
+        let presence = Presence::own(status, self.activity);
+        let Some(me) = self.state.self_id() else { return Ok(()) };
+        for guild in self.state.guilds() {
+            if let Some(member) = guild.store.write().members.get_mut(&me) {
+                Arc::make_mut(member).presence = Some(presence.clone());
+            }
+        }
+        Ok(())
+    }
+}
+
+builder! {
+    /// The request made by [`Client::add_view`].
+    pub struct AddView => () {
+        [state: State, view: Option<AnyView>],
+        /// The message that the view is on. Without it, the view receives interactions from every message
+        /// that has its custom IDs.
+        message_id: [set] u64,
+    }
+}
+
+impl AddView {
+    async fn run(self) -> Result<()> {
+        let Some(view) = self.view else {
+            return Err(Error::type_("expected an instance of View not None"));
+        };
+        if !view.is_persistent() {
+            return Err(Error::value(
+                "View is not persistent. Items need to have a custom_id set and View must have no timeout",
+            ));
+        }
+        if view.is_finished() {
+            return Err(Error::value("View is already finished."));
+        }
+        view.0.attached(&self.state, self.message_id);
+        Ok(())
     }
 }
 

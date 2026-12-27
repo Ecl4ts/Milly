@@ -128,6 +128,8 @@ struct Payload {
     application_id: u64,
     #[serde(default, deserialize_with = "internal::ids")]
     entitlement_skus: Vec<u64>,
+    #[serde(default, deserialize_with = "internal::lenient")]
+    entitlements: Vec<crate::EntitlementData>,
     #[serde(default)]
     attachment_size_limit: u64,
     #[serde(default)]
@@ -167,6 +169,8 @@ pub struct InteractionInfo {
     pub application_id: u64,
     /// The SKUs the user has access to.
     pub entitlement_sku_ids: Vec<u64>,
+    /// What the user or guild has access to.
+    pub entitlements: Vec<crate::Entitlement>,
     /// The largest file the bot can upload in response, in bytes.
     pub filesize_limit: u64,
     /// Where the interaction happened.
@@ -319,6 +323,11 @@ impl Interaction {
             guild_id: payload.guild_id,
             application_id: payload.application_id,
             entitlement_sku_ids: payload.entitlement_skus,
+            entitlements: payload
+                .entitlements
+                .into_iter()
+                .map(|data| crate::Entitlement::new(state, data))
+                .collect(),
             filesize_limit: payload.attachment_size_limit,
             context: payload
                 .context
@@ -414,6 +423,18 @@ impl Interaction {
     pub fn extra<T: Send + Sync + 'static>(&self) -> Option<Arc<T>> {
         let value = self.response.shared.extras.lock().get(&TypeId::of::<T>())?.clone();
         value.downcast().ok()
+    }
+
+    /// The webhook that sends more messages after the first response.
+    ///
+    /// ```no_run
+    /// # async fn f(interaction: discord::Interaction) -> discord::Result<()> {
+    /// interaction.response.defer().await?;
+    /// interaction.followup().send("Done!").ephemeral(true).await?;
+    /// # Ok(()) }
+    /// ```
+    pub fn followup(&self) -> crate::Webhook {
+        crate::Webhook::followup(&self.response.shared.state, self.application_id, &self.token)
     }
 
     /// Fetches the first response. The result is remembered.

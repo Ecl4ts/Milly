@@ -26,7 +26,7 @@ pub async fn world(guilds: Vec<Value>) -> World {
 
 /// Points a bot at the mock server and starts it.
 pub async fn connect(mock: Mock, bot: Bot, guilds: Vec<Value>) -> World {
-    let client = (*bot).clone().api_base(mock.api_base()).gateway_url(mock.gateway_url());
+    let client = bot.clone().api_base(mock.api_base()).gateway_url(mock.gateway_url());
     let _ = client.guild_ready_timeout(Duration::from_millis(100));
     mock.on("POST", "/channels/{id}/messages", |request| {
         let channel = request.path.split('/').nth(2).unwrap().to_owned();

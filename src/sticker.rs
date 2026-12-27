@@ -257,7 +257,7 @@ impl GuildSticker {
         Some(Self { state: state.clone(), data })
     }
 
-    fn new(state: &State, data: GuildStickerData) -> Self {
+    pub(crate) fn new(state: &State, data: GuildStickerData) -> Self {
         Self { state: state.clone(), data: Arc::new(data) }
     }
 

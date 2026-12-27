@@ -159,6 +159,10 @@ pub struct AppInfo {
 handle!(@id AppInfo);
 
 impl AppInfo {
+    pub(crate) fn from_json(state: &State, raw: &str) -> Result<Self> {
+        crate::state::from_json(raw).map(|data| Self::new(state, data))
+    }
+
     fn new(state: &State, data: AppInfoPayload) -> Self {
         Self {
             state: state.clone(),
@@ -338,8 +342,11 @@ impl EditAppInfo {
 impl Client {
     /// Fetches the bot's application, for example to find out who owns the bot.
     pub async fn application_info(&self) -> Result<AppInfo> {
-        let data = self.state.http.request(route!(GET "/oauth2/applications/@me")).await?;
-        Ok(AppInfo::new(&self.state, data))
+        AppInfo::from_json(&self.state, self.application_text().await?.get())
+    }
+
+    pub(crate) async fn application_text(&self) -> Result<Box<serde_json::value::RawValue>> {
+        self.state.http.request(route!(GET "/oauth2/applications/@me")).await
     }
 }
 

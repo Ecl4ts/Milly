@@ -230,6 +230,7 @@ async fn pruning_and_bulk_bans() {
 }
 
 #[tokio::test]
+#[allow(clippy::mutable_key_type)] // roles hash by ID
 async fn role_requests() {
     let world = common::world(vec![busy_guild()]).await;
     let (guild, mock) = (world.guild(), &world.mock);
