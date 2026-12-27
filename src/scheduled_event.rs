@@ -65,7 +65,7 @@ pub struct ScheduledEventData {
     #[serde(rename = "entity_metadata", default, deserialize_with = "location")]
     pub location: Option<String>,
     #[serde(default, deserialize_with = "internal::lenient_opt")]
-    creator: Option<Arc<UserData>>,
+    pub(crate) creator: Option<Arc<UserData>>,
     #[serde(default)]
     image: Option<AssetHash>,
 }
@@ -196,69 +196,6 @@ impl ScheduledEvent {
         let data = self.state.http.request(route.body(body).reason(reason)).await?;
         Ok(Self::store(&self.state, data))
     }
-
-    // What the gateway events do. Each returns what to dispatch, or `None` to discard the event.
-
-    /// GUILD_SCHEDULED_EVENT_CREATE.
-    pub(crate) fn gateway_create(state: &State, raw: &str) -> serde_json::Result<Option<Self>> {
-        let Some(guild) = event_guild(state, "SCHEDULED_EVENT_CREATE", raw)? else { return Ok(None) };
-        let data = serde_json::from_str::<ScheduledEventData>(raw)?.cached(state);
-        guild.store.write().scheduled_events.insert(data.id, data.clone());
-        Ok(Some(Self::new(state, data)))
-    }
-
-    /// GUILD_SCHEDULED_EVENT_UPDATE. Returns the event before and after.
-    pub(crate) fn gateway_update(state: &State, raw: &str) -> serde_json::Result<Option<(Self, Self)>> {
-        let Some(guild) = event_guild(state, "SCHEDULED_EVENT_UPDATE", raw)? else { return Ok(None) };
-        let data = serde_json::from_str::<ScheduledEventData>(raw)?.cached(state);
-        let old = {
-            let mut store = guild.store.write();
-            store.scheduled_events.get_mut(&data.id).map(|slot| std::mem::replace(slot, data.clone()))
-        };
-        let Some(old) = old else {
-            log::debug!(
-                "SCHEDULED_EVENT_UPDATE referencing unknown scheduled event ID: {}. Discarding.",
-                data.id
-            );
-            return Ok(None);
-        };
-        Ok(Some((Self::new(state, old), Self::new(state, data))))
-    }
-
-    /// GUILD_SCHEDULED_EVENT_DELETE.
-    pub(crate) fn gateway_delete(state: &State, raw: &str) -> serde_json::Result<Option<Self>> {
-        let Some(guild) = event_guild(state, "SCHEDULED_EVENT_DELETE", raw)? else { return Ok(None) };
-        let data: ScheduledEventData = serde_json::from_str(raw)?;
-        let old = guild.store.write().scheduled_events.remove(&data.id);
-        Ok(Some(Self::new(state, old.unwrap_or_else(|| data.cached(state)))))
-    }
-
-    /// GUILD_SCHEDULED_EVENT_USER_ADD and GUILD_SCHEDULED_EVENT_USER_REMOVE, given as `name`.
-    pub(crate) fn gateway_user(
-        state: &State,
-        name: &str,
-        raw: &str,
-    ) -> serde_json::Result<Option<(Self, User)>> {
-        #[derive(Deserialize)]
-        struct Payload {
-            #[serde(deserialize_with = "internal::id")]
-            guild_scheduled_event_id: u64,
-            #[serde(deserialize_with = "internal::id")]
-            user_id: u64,
-        }
-        let name = name.trim_start_matches("GUILD_");
-        let Some(guild) = event_guild(state, name, raw)? else { return Ok(None) };
-        let Payload { guild_scheduled_event_id: id, user_id } = serde_json::from_str(raw)?;
-        let Some(event) = guild.get_scheduled_event(id) else {
-            log::debug!("{name} referencing unknown scheduled event ID: {id}. Discarding.");
-            return Ok(None);
-        };
-        let Some(user) = state.get_user(user_id) else {
-            log::debug!("{name} referencing unknown user ID: {user_id}. Discarding.");
-            return Ok(None);
-        };
-        Ok(Some((event, user)))
-    }
 }
 
 impl fmt::Debug for ScheduledEvent {
@@ -269,21 +206,6 @@ impl fmt::Debug for ScheduledEvent {
             self.id, self.name, self.guild_id, self.creator
         )
     }
-}
-
-/// The cached guild that a gateway event is about. Logs a message if there is none.
-pub(crate) fn event_guild(state: &State, event: &str, raw: &str) -> serde_json::Result<Option<Guild>> {
-    #[derive(Deserialize)]
-    struct Payload {
-        #[serde(deserialize_with = "internal::id")]
-        guild_id: u64,
-    }
-    let Payload { guild_id } = serde_json::from_str(raw)?;
-    let guild = state.get_guild(guild_id);
-    if guild.is_none() {
-        log::debug!("{event} referencing unknown guild ID: {guild_id}. Discarding.");
-    }
-    Ok(guild)
 }
 
 /// A channel for a scheduled event: a [`VoiceChannel`], a [`StageChannel`], or just an ID.
@@ -743,7 +665,6 @@ vocal_channels!(VoiceChannel, StageChannel);
 #[cfg(test)]
 pub(crate) mod tests {
     use discord_mock::data;
-    use serde_json::{Value, json};
 
     use super::*;
     use crate::Intents;
@@ -757,52 +678,5 @@ pub(crate) mod tests {
         let store = Arc::new(internal::RwLock::new(state.guild_store(&guild, &raw).unwrap()));
         state.cache.guilds.write().insert(guild.id, CachedGuild { data: Arc::new(guild), store });
         state
-    }
-
-    fn event(id: u64, name: &str) -> Value {
-        json!({
-            "id": id.to_string(), "guild_id": data::GUILD_ID.to_string(), "channel_id": null, "name": name,
-            "creator_id": data::USER_ID.to_string(), "scheduled_start_time": "2030-01-01T10:00:00+00:00",
-            "scheduled_end_time": null, "privacy_level": 2, "status": 1, "entity_type": 3, "entity_id": null,
-            "entity_metadata": { "location": "here" },
-        })
-    }
-
-    #[test]
-    fn gateway_events_keep_the_cache_current() {
-        let state = state_with_guild();
-        let guild = state.get_guild(data::GUILD_ID).unwrap();
-        let created = ScheduledEvent::gateway_create(&state, &event(1, "a").to_string()).unwrap().unwrap();
-        // The creator is found in the user cache, because the payload only has the ID.
-        assert_eq!(created.creator.as_ref().map(|user| user.name.as_str()), Some("alice"));
-        assert_eq!(guild.get_scheduled_event(1).unwrap().name, "a");
-
-        let (before, after) =
-            ScheduledEvent::gateway_update(&state, &event(1, "b").to_string()).unwrap().unwrap();
-        assert_eq!((before.name.as_str(), after.name.as_str()), ("a", "b"));
-        assert_eq!(guild.scheduled_events()[0].name, "b");
-        assert!(ScheduledEvent::gateway_update(&state, &event(2, "x").to_string()).unwrap().is_none());
-
-        let user = |event: u64, user: u64| {
-            let payload = json!({
-                "guild_scheduled_event_id": event.to_string(), "user_id": user.to_string(),
-                "guild_id": data::GUILD_ID.to_string(),
-            });
-            ScheduledEvent::gateway_user(&state, "GUILD_SCHEDULED_EVENT_USER_ADD", &payload.to_string())
-                .unwrap()
-        };
-        let (interesting, interested) = user(1, data::USER_ID).unwrap();
-        assert_eq!((interesting.id, interested.name.as_str()), (1, "alice"));
-        assert!(user(1, 999).is_none() && user(9, data::USER_ID).is_none());
-
-        let deleted = ScheduledEvent::gateway_delete(&state, &event(1, "c").to_string()).unwrap().unwrap();
-        assert_eq!(deleted.name, "b", "the cached version is returned");
-        assert!(guild.scheduled_events().is_empty());
-        let unknown = ScheduledEvent::gateway_delete(&state, &event(1, "c").to_string()).unwrap().unwrap();
-        assert_eq!(unknown.name, "c");
-
-        let mut elsewhere = event(1, "a");
-        elsewhere["guild_id"] = "1".into();
-        assert!(ScheduledEvent::gateway_create(&state, &elsewhere.to_string()).unwrap().is_none());
     }
 }

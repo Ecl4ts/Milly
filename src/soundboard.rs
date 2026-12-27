@@ -14,8 +14,7 @@ use crate::channel::VoiceChannel;
 use crate::errors::{Error, Result};
 use crate::internal::{self, JsonMap};
 use crate::partial_emoji::PartialEmoji;
-use crate::scheduled_event::event_guild;
-use crate::state::{ConnectionState, State};
+use crate::state::ConnectionState;
 use crate::user::{User, UserData};
 use crate::{Client, Guild};
 
@@ -127,9 +126,9 @@ pub struct SoundboardSoundData {
     #[serde(default)]
     emoji_name: Option<String>,
     #[serde(default, deserialize_with = "internal::opt_id")]
-    user_id: Option<u64>,
+    pub(crate) user_id: Option<u64>,
     #[serde(default, deserialize_with = "internal::lenient_opt")]
-    user: Option<Arc<UserData>>,
+    pub(crate) user: Option<Arc<UserData>>,
 }
 
 /// A sound that was uploaded to a [`Guild`].
@@ -147,7 +146,7 @@ handle!(SoundboardSound => SoundboardSoundData);
 sound_file!(SoundboardSound);
 
 impl SoundboardSound {
-    fn new(guild: &Guild, data: impl Into<Arc<SoundboardSoundData>>) -> Self {
+    pub(crate) fn new(guild: &Guild, data: impl Into<Arc<SoundboardSoundData>>) -> Self {
         let data = data.into();
         let emoji = (data.emoji_id.is_some() || data.emoji_name.is_some()).then(|| {
             let emoji = PartialEmoji::new(data.emoji_name.clone().unwrap_or_default());
@@ -184,69 +183,6 @@ impl SoundboardSound {
     /// Needs the `manage_expressions` permission, or `create_expressions` if the bot uploaded the sound.
     pub fn delete(&self) -> DeleteSoundboardSound {
         DeleteSoundboardSound::new(self.clone())
-    }
-
-    // What the gateway events do. Each returns what to dispatch, or `None` to discard the event.
-
-    /// GUILD_SOUNDBOARD_SOUND_CREATE.
-    pub(crate) fn gateway_create(state: &State, raw: &str) -> serde_json::Result<Option<Self>> {
-        let Some(guild) = event_guild(state, "GUILD_SOUNDBOARD_SOUND_CREATE", raw)? else { return Ok(None) };
-        let data: Arc<SoundboardSoundData> = Arc::new(serde_json::from_str(raw)?);
-        guild.store.write().soundboard_sounds.insert(data.id, data.clone());
-        Ok(Some(Self::new(&guild, data)))
-    }
-
-    /// Replaces a sound in the cache. Returns the sound before and after.
-    fn update(guild: &Guild, event: &str, mut data: SoundboardSoundData) -> Option<(Self, Self)> {
-        let mut store = guild.store.write();
-        let Some(slot) = store.soundboard_sounds.get_mut(&data.id) else {
-            log::warn!("{event} referencing unknown sound ID: {}. Discarding.", data.id);
-            return None;
-        };
-        // The uploader never changes, and is not always part of the update.
-        data.user = data.user.or_else(|| slot.user.clone());
-        data.user_id = data.user_id.or(slot.user_id);
-        let data = Arc::new(data);
-        let old = std::mem::replace(slot, data.clone());
-        drop(store);
-        Some((Self::new(guild, old), Self::new(guild, data)))
-    }
-
-    /// GUILD_SOUNDBOARD_SOUND_UPDATE. Returns the sound before and after.
-    pub(crate) fn gateway_update(state: &State, raw: &str) -> serde_json::Result<Option<(Self, Self)>> {
-        const EVENT: &str = "GUILD_SOUNDBOARD_SOUND_UPDATE";
-        let Some(guild) = event_guild(state, EVENT, raw)? else { return Ok(None) };
-        Ok(Self::update(&guild, EVENT, serde_json::from_str(raw)?))
-    }
-
-    /// GUILD_SOUNDBOARD_SOUND_DELETE.
-    pub(crate) fn gateway_delete(state: &State, raw: &str) -> serde_json::Result<Option<Self>> {
-        #[derive(Deserialize)]
-        struct Payload {
-            #[serde(deserialize_with = "internal::id")]
-            sound_id: u64,
-        }
-        let Some(guild) = event_guild(state, "GUILD_SOUNDBOARD_SOUND_DELETE", raw)? else { return Ok(None) };
-        let Payload { sound_id } = serde_json::from_str(raw)?;
-        let old = guild.store.write().soundboard_sounds.remove(&sound_id);
-        if old.is_none() {
-            log::warn!("GUILD_SOUNDBOARD_SOUND_DELETE referencing unknown sound ID: {sound_id}. Discarding.");
-        }
-        Ok(old.map(|old| Self::new(&guild, old)))
-    }
-
-    /// GUILD_SOUNDBOARD_SOUNDS_UPDATE. Returns each changed sound before and after; dispatch a sound
-    /// update for each.
-    pub(crate) fn gateway_bulk_update(state: &State, raw: &str) -> serde_json::Result<Vec<(Self, Self)>> {
-        #[derive(Deserialize)]
-        struct Payload {
-            #[serde(default, deserialize_with = "internal::lenient")]
-            soundboard_sounds: Vec<SoundboardSoundData>,
-        }
-        const EVENT: &str = "GUILD_SOUNDBOARD_SOUNDS_UPDATE";
-        let Some(guild) = event_guild(state, EVENT, raw)? else { return Ok(Vec::new()) };
-        let Payload { soundboard_sounds } = serde_json::from_str(raw)?;
-        Ok(soundboard_sounds.into_iter().filter_map(|data| Self::update(&guild, EVENT, data)).collect())
     }
 }
 
@@ -492,46 +428,7 @@ impl VoiceChannel {
 
 #[cfg(test)]
 mod tests {
-    use discord_mock::data;
-    use serde_json::json;
-
     use super::*;
-    use crate::scheduled_event::tests::state_with_guild;
-
-    #[test]
-    fn gateway_events_keep_the_cache_current() {
-        let state = state_with_guild();
-        let guild = state.get_guild(data::GUILD_ID).unwrap();
-        let sound = |id: u64, name: &str| {
-            json!({
-                "name": name, "sound_id": id.to_string(), "volume": 0.5, "emoji_id": null, "emoji_name": "🎵",
-                "guild_id": data::GUILD_ID.to_string(), "available": true,
-            })
-        };
-        let mut first = sound(1, "a");
-        first["user"] = data::user(7, "bob");
-        let created = SoundboardSound::gateway_create(&state, &first.to_string()).unwrap().unwrap();
-        assert_eq!(created.user().unwrap().name, "bob");
-        SoundboardSound::gateway_create(&state, &sound(2, "x").to_string()).unwrap();
-
-        let update = sound(1, "b").to_string();
-        let (before, after) = SoundboardSound::gateway_update(&state, &update).unwrap().unwrap();
-        assert_eq!((before.name.as_str(), after.name.as_str()), ("a", "b"));
-        assert_eq!(after.user().unwrap().name, "bob", "the uploader is kept");
-        assert!(SoundboardSound::gateway_update(&state, &sound(3, "b").to_string()).unwrap().is_none());
-
-        let bulk = json!({
-            "guild_id": data::GUILD_ID.to_string(), "soundboard_sounds": [sound(1, "c"), sound(3, "?"), sound(2, "y")],
-        });
-        let changed = SoundboardSound::gateway_bulk_update(&state, &bulk.to_string()).unwrap();
-        let names: Vec<_> = changed.iter().map(|(old, new)| (old.name.as_str(), new.name.as_str())).collect();
-        assert_eq!(names, [("b", "c"), ("x", "y")]);
-
-        let gone = json!({ "guild_id": data::GUILD_ID.to_string(), "sound_id": "1" }).to_string();
-        assert_eq!(SoundboardSound::gateway_delete(&state, &gone).unwrap().unwrap().name, "c");
-        assert!(SoundboardSound::gateway_delete(&state, &gone).unwrap().is_none());
-        assert_eq!(guild.soundboard_sounds().len(), 1);
-    }
 
     #[test]
     fn sound_files_are_recognised() {
@@ -540,5 +437,103 @@ mod tests {
         assert!(sound_to_base64_data(b"OggS").unwrap().starts_with("data:audio/ogg;"));
         let error = sound_to_base64_data(b"RIFF").unwrap_err();
         assert_eq!(error.to_string(), "Unsupported audio type given");
+    }
+}
+
+/// The animation of an emoji that was sent in a voice channel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct VoiceChannelEffectAnimation {
+    /// The ID of the animation.
+    pub id: u64,
+    /// The type of the animation.
+    pub type_: crate::VoiceChannelEffectAnimationType,
+}
+
+/// A sound that was played in a voice channel.
+#[derive(Clone)]
+pub struct VoiceChannelSoundEffect {
+    base: BaseSoundboardSound,
+}
+impl std::ops::Deref for VoiceChannelSoundEffect {
+    type Target = BaseSoundboardSound;
+    fn deref(&self) -> &BaseSoundboardSound {
+        &self.base
+    }
+}
+handle!(@id VoiceChannelSoundEffect);
+
+impl VoiceChannelSoundEffect {
+    /// When the sound was created, or `None` for Discord's default sounds.
+    pub fn created_at(&self) -> Option<crate::utils::DateTime> {
+        (!self.is_default()).then(|| crate::utils::snowflake_time(self.base.id))
+    }
+
+    /// Whether it is one of Discord's default sounds, which have small IDs.
+    pub fn is_default(&self) -> bool {
+        self.base.id < crate::utils::DISCORD_EPOCH
+    }
+}
+impl fmt::Debug for VoiceChannelSoundEffect {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "<VoiceChannelSoundEffect id={} volume={}>", self.base.id, self.base.volume)
+    }
+}
+
+/// An emoji or a sound that someone sent in a voice channel. The payload of `on_voice_channel_effect`.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct VoiceChannelEffect {
+    /// The channel it was sent in.
+    pub channel: crate::VoiceChannel,
+    /// Who sent it, if they are in the cache.
+    pub user: Option<crate::Member>,
+    /// The animation of the emoji.
+    pub animation: Option<VoiceChannelEffectAnimation>,
+    /// The emoji.
+    pub emoji: Option<crate::PartialEmoji>,
+    /// The sound.
+    pub sound: Option<VoiceChannelSoundEffect>,
+}
+
+impl VoiceChannelEffect {
+    /// Whether it is a sound and not an emoji.
+    pub fn is_sound(&self) -> bool {
+        self.sound.is_some()
+    }
+
+    /// `None` if the channel is not in the cache.
+    pub(crate) fn from_event(guild: &Guild, raw: &str) -> serde_json::Result<Option<Self>> {
+        #[derive(Deserialize)]
+        struct Payload {
+            #[serde(deserialize_with = "internal::id")]
+            channel_id: u64,
+            #[serde(deserialize_with = "internal::id")]
+            user_id: u64,
+            #[serde(default, deserialize_with = "internal::opt_id")]
+            animation_id: Option<u64>,
+            #[serde(default)]
+            animation_type: Option<crate::VoiceChannelEffectAnimationType>,
+            #[serde(default)]
+            emoji: Option<crate::PartialEmoji>,
+            #[serde(default, deserialize_with = "internal::opt_id")]
+            sound_id: Option<u64>,
+            #[serde(default, deserialize_with = "internal::nullable")]
+            sound_volume: f64,
+        }
+        let p: Payload = serde_json::from_str(raw)?;
+        let Some(crate::GuildChannel::Voice(channel)) = guild.get_channel(p.channel_id) else {
+            return Ok(None);
+        };
+        let animation = p.animation_id.zip(p.animation_type);
+        Ok(Some(Self {
+            channel,
+            user: guild.get_member(p.user_id),
+            animation: animation.map(|(id, type_)| VoiceChannelEffectAnimation { id, type_ }),
+            emoji: p.emoji.map(|emoji| emoji.with_state(&guild.state.client())),
+            sound: p.sound_id.map(|id| VoiceChannelSoundEffect {
+                base: BaseSoundboardSound::new(&guild.state, id, p.sound_volume),
+            }),
+        }))
     }
 }

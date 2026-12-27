@@ -10,7 +10,7 @@ use crate::channel::{Channel, StageChannel};
 use crate::enums::PrivacyLevel;
 use crate::errors::Result;
 use crate::internal::{self, JsonMap};
-use crate::scheduled_event::{ScheduledEvent, event_guild};
+use crate::scheduled_event::ScheduledEvent;
 use crate::state::State;
 use crate::{Client, Guild};
 
@@ -51,7 +51,7 @@ pub struct StageInstance {
 handle!(StageInstance => StageInstanceData);
 
 impl StageInstance {
-    fn new(guild: &Guild, data: impl Into<Arc<StageInstanceData>>) -> Self {
+    pub(crate) fn new(guild: &Guild, data: impl Into<Arc<StageInstanceData>>) -> Self {
         Self { guild: guild.clone(), data: data.into() }
     }
 
@@ -80,42 +80,6 @@ impl StageInstance {
     /// Needs the `manage_channels` permission.
     pub fn delete(&self) -> DeleteStageInstance {
         DeleteStageInstance::new(self.clone())
-    }
-
-    // What the gateway events do. Each returns what to dispatch, or `None` to discard the event.
-
-    /// STAGE_INSTANCE_CREATE.
-    pub(crate) fn gateway_create(state: &State, raw: &str) -> serde_json::Result<Option<Self>> {
-        let Some(guild) = event_guild(state, "STAGE_INSTANCE_CREATE", raw)? else { return Ok(None) };
-        let data: Arc<StageInstanceData> = Arc::new(serde_json::from_str(raw)?);
-        guild.store.write().stage_instances.insert(data.id, data.clone());
-        Ok(Some(Self::new(&guild, data)))
-    }
-
-    /// STAGE_INSTANCE_UPDATE. Returns the stage instance before and after.
-    pub(crate) fn gateway_update(state: &State, raw: &str) -> serde_json::Result<Option<(Self, Self)>> {
-        let Some(guild) = event_guild(state, "STAGE_INSTANCE_UPDATE", raw)? else { return Ok(None) };
-        let data: Arc<StageInstanceData> = Arc::new(serde_json::from_str(raw)?);
-        let old = {
-            let mut store = guild.store.write();
-            store.stage_instances.get_mut(&data.id).map(|slot| std::mem::replace(slot, data.clone()))
-        };
-        let Some(old) = old else {
-            log::debug!(
-                "STAGE_INSTANCE_UPDATE referencing unknown stage instance ID: {}. Discarding.",
-                data.id
-            );
-            return Ok(None);
-        };
-        Ok(Some((Self::new(&guild, old), Self::new(&guild, data))))
-    }
-
-    /// STAGE_INSTANCE_DELETE.
-    pub(crate) fn gateway_delete(state: &State, raw: &str) -> serde_json::Result<Option<Self>> {
-        let Some(guild) = event_guild(state, "STAGE_INSTANCE_DELETE", raw)? else { return Ok(None) };
-        let data: StageInstanceData = serde_json::from_str(raw)?;
-        let old = guild.store.write().stage_instances.remove(&data.id);
-        Ok(old.map(|old| Self::new(&guild, old)))
     }
 }
 
@@ -266,36 +230,5 @@ impl Client {
         let guild = self.get_guild(data.guild_id);
         let guild = guild.unwrap_or_else(|| Guild::uncached(&self.state, data.guild_id));
         Ok(StageInstance::new(&guild, data))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use discord_mock::data;
-    use serde_json::json;
-
-    use super::*;
-    use crate::scheduled_event::tests::state_with_guild;
-
-    #[test]
-    fn gateway_events_keep_the_cache_current() {
-        let state = state_with_guild();
-        let guild = state.get_guild(data::GUILD_ID).unwrap();
-        let payload = |id: u64, topic: &str| {
-            json!({
-                "id": id.to_string(), "guild_id": data::GUILD_ID.to_string(), "channel_id": "4002", "topic": topic,
-                "privacy_level": 2, "discoverable_disabled": true, "guild_scheduled_event_id": null,
-            })
-            .to_string()
-        };
-        let created = StageInstance::gateway_create(&state, &payload(1, "a")).unwrap().unwrap();
-        assert_eq!((created.id, created.topic.as_str()), (1, "a"));
-        let (before, after) = StageInstance::gateway_update(&state, &payload(1, "b")).unwrap().unwrap();
-        assert_eq!((before.topic.as_str(), after.topic.as_str()), ("a", "b"));
-        assert_eq!(guild.stage_instances()[0].topic, "b");
-        assert!(StageInstance::gateway_update(&state, &payload(2, "b")).unwrap().is_none());
-        assert_eq!(StageInstance::gateway_delete(&state, &payload(1, "c")).unwrap().unwrap().topic, "b");
-        assert!(StageInstance::gateway_delete(&state, &payload(1, "c")).unwrap().is_none());
-        assert!(guild.get_stage_instance(1).is_none());
     }
 }

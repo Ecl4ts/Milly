@@ -9,7 +9,7 @@ pub mod errors;
 pub mod parameters;
 pub mod view;
 
-pub use bot::Bot;
+pub use bot::{AutoShardedBot, Bot};
 pub use context::Context;
 pub use converter::Converter;
 pub use cooldowns::{BucketType, Cooldown};

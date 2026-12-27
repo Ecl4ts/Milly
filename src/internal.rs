@@ -31,7 +31,6 @@ impl Hasher for IdHasher {
 }
 
 pub(crate) type IdMap<V> = HashMap<u64, V, BuildHasherDefault<IdHasher>>;
-pub(crate) type IdSet = HashSet<u64, BuildHasherDefault<IdHasher>>;
 
 /// `std::sync::RwLock` that ignores poisoning: a panicking handler must not take the cache down.
 #[derive(Default)]

@@ -49,6 +49,184 @@ events! {
     GuildAvailable = "guild_available" => crate::Guild;
     /// The bot was added to a guild.
     GuildJoin = "guild_join" => crate::Guild;
+    /// A shard connected to Discord.
+    ShardConnect = "shard_connect" => u16;
+    /// A shard lost its connection.
+    ShardDisconnect = "shard_disconnect" => u16;
+    /// A shard has filled its part of the cache.
+    ShardReady = "shard_ready" => u16;
+    /// A shard resumed its session.
+    ShardResumed = "shard_resumed" => u16;
+    /// A guild became unavailable, for example in an outage.
+    GuildUnavailable = "guild_unavailable" => crate::Guild;
+    /// The bot left a guild or was removed from it, or the guild was deleted.
+    GuildRemove = "guild_remove" => crate::Guild;
+    /// A guild changed, for example its name. Receives it before and after.
+    GuildUpdate = "guild_update" => (crate::Guild, crate::Guild);
+    /// A guild's emojis changed. Receives the lists before and after.
+    GuildEmojisUpdate = "guild_emojis_update" => (crate::Guild, Vec<crate::Emoji>, Vec<crate::Emoji>);
+    /// A guild's stickers changed. Receives the lists before and after.
+    GuildStickersUpdate = "guild_stickers_update" => (crate::Guild, Vec<crate::GuildSticker>, Vec<crate::GuildSticker>);
+    /// An entry was added to the audit log. Needs the `moderation` intent and the permission to view the log.
+    AuditLogEntryCreate = "audit_log_entry_create" => crate::AuditLogEntry;
+    /// Someone was banned. Receives a member if they were in the cache.
+    MemberBan = "member_ban" => (crate::Guild, crate::MemberOrUser);
+    /// Someone was unbanned.
+    MemberUnban = "member_unban" => (crate::Guild, crate::User);
+    /// Someone joined a guild.
+    MemberJoin = "member_join" => crate::Member;
+    /// A member who was in the cache left a guild.
+    MemberRemove = "member_remove" => crate::Member;
+    /// Someone left a guild. Fires for members who are not in the cache, too.
+    RawMemberRemove = "raw_member_remove" => crate::RawMemberRemoveEvent;
+    /// A member changed: nickname, roles, timeout and so on.
+    MemberUpdate = "member_update" => (crate::Member, crate::Member);
+    /// A user changed: name, avatar and so on.
+    UserUpdate = "user_update" => (crate::User, crate::User);
+    /// A member's status or activities changed.
+    PresenceUpdate = "presence_update" => (crate::Member, crate::Member);
+    /// A presence arrived. Only if `enable_raw_presences` is on.
+    RawPresenceUpdate = "raw_presence_update" => crate::RawPresenceUpdateEvent;
+    /// A role was created.
+    GuildRoleCreate = "guild_role_create" => crate::Role;
+    /// A role was deleted.
+    GuildRoleDelete = "guild_role_delete" => crate::Role;
+    /// A role changed.
+    GuildRoleUpdate = "guild_role_update" => (crate::Role, crate::Role);
+    /// A channel was created.
+    GuildChannelCreate = "guild_channel_create" => crate::GuildChannel;
+    /// A channel was deleted.
+    GuildChannelDelete = "guild_channel_delete" => crate::GuildChannel;
+    /// A channel changed.
+    GuildChannelUpdate = "guild_channel_update" => (crate::GuildChannel, crate::GuildChannel);
+    /// A message was pinned or unpinned. Receives the channel or thread and when the newest pin was made.
+    GuildChannelPinsUpdate = "guild_channel_pins_update" => (crate::Channel, Option<crate::utils::DateTime>);
+    /// A group changed.
+    PrivateChannelUpdate = "private_channel_update" => (crate::GroupChannel, crate::GroupChannel);
+    /// A message was pinned or unpinned in a private channel.
+    PrivateChannelPinsUpdate = "private_channel_pins_update" => (crate::Channel, Option<crate::utils::DateTime>);
+    /// An integration was created, changed or removed.
+    GuildIntegrationsUpdate = "guild_integrations_update" => crate::Guild;
+    /// An integration was created.
+    IntegrationCreate = "integration_create" => crate::Integration;
+    /// An integration changed.
+    IntegrationUpdate = "integration_update" => crate::Integration;
+    /// An integration was removed.
+    RawIntegrationDelete = "raw_integration_delete" => crate::RawIntegrationDeleteEvent;
+    /// A webhook of a channel was created, changed or removed.
+    WebhooksUpdate = "webhooks_update" => crate::GuildChannel;
+    /// The permissions of an application command changed.
+    RawAppCommandPermissionsUpdate = "raw_app_command_permissions_update" => crate::RawAppCommandPermissionsUpdateEvent;
+    /// An automatic moderation rule was created.
+    AutomodRuleCreate = "automod_rule_create" => crate::AutoModRule;
+    /// An automatic moderation rule changed.
+    AutomodRuleUpdate = "automod_rule_update" => crate::AutoModRule;
+    /// An automatic moderation rule was deleted.
+    AutomodRuleDelete = "automod_rule_delete" => crate::AutoModRule;
+    /// Automatic moderation did something.
+    AutomodAction = "automod_action" => crate::AutoModAction;
+    /// Someone started typing in a channel that is in the cache.
+    Typing = "typing" => (crate::MessageableChannel, crate::MemberOrUser, crate::utils::DateTime);
+    /// Someone started typing.
+    RawTyping = "raw_typing" => crate::RawTypingEvent;
+    /// A cached message was edited. Receives it before and after.
+    MessageEdit = "message_edit" => (crate::Message, crate::Message);
+    /// A cached message was deleted.
+    MessageDelete = "message_delete" => crate::Message;
+    /// Several messages were deleted at once. Receives those that were in the cache.
+    BulkMessageDelete = "bulk_message_delete" => Vec<crate::Message>;
+    /// A message was edited, whether it is in the cache or not.
+    RawMessageEdit = "raw_message_edit" => crate::RawMessageUpdateEvent;
+    /// A message was deleted, whether it is in the cache or not.
+    RawMessageDelete = "raw_message_delete" => crate::RawMessageDeleteEvent;
+    /// Several messages were deleted at once, whether they are in the cache or not.
+    RawBulkMessageDelete = "raw_bulk_message_delete" => crate::RawBulkMessageDeleteEvent;
+    /// Someone reacted to a cached message.
+    ReactionAdd = "reaction_add" => (crate::Reaction, crate::MemberOrUser);
+    /// Someone's reaction was removed from a cached message.
+    ReactionRemove = "reaction_remove" => (crate::Reaction, crate::MemberOrUser);
+    /// All reactions were removed from a cached message.
+    ReactionClear = "reaction_clear" => (crate::Message, Vec<crate::Reaction>);
+    /// All reactions with one emoji were removed from a cached message.
+    ReactionClearEmoji = "reaction_clear_emoji" => crate::Reaction;
+    /// Someone reacted to a message.
+    RawReactionAdd = "raw_reaction_add" => crate::RawReactionActionEvent;
+    /// Someone's reaction was removed from a message.
+    RawReactionRemove = "raw_reaction_remove" => crate::RawReactionActionEvent;
+    /// All reactions were removed from a message.
+    RawReactionClear = "raw_reaction_clear" => crate::RawReactionClearEvent;
+    /// All reactions with one emoji were removed from a message.
+    RawReactionClearEmoji = "raw_reaction_clear_emoji" => crate::RawReactionClearEmojiEvent;
+    /// Someone voted in the poll of a cached message.
+    PollVoteAdd = "poll_vote_add" => (crate::MemberOrUser, crate::PollAnswer);
+    /// Someone took back a vote in the poll of a cached message.
+    PollVoteRemove = "poll_vote_remove" => (crate::MemberOrUser, crate::PollAnswer);
+    /// Someone voted in a poll.
+    RawPollVoteAdd = "raw_poll_vote_add" => crate::RawPollVoteActionEvent;
+    /// Someone took back a vote in a poll.
+    RawPollVoteRemove = "raw_poll_vote_remove" => crate::RawPollVoteActionEvent;
+    /// An invite was created.
+    InviteCreate = "invite_create" => crate::Invite;
+    /// An invite was deleted.
+    InviteDelete = "invite_delete" => crate::Invite;
+    /// A thread was created.
+    ThreadCreate = "thread_create" => crate::Thread;
+    /// The bot joined a thread or can see it now.
+    ThreadJoin = "thread_join" => crate::Thread;
+    /// The bot was removed from a thread or cannot see it any more.
+    ThreadRemove = "thread_remove" => crate::Thread;
+    /// A cached thread was deleted.
+    ThreadDelete = "thread_delete" => crate::Thread;
+    /// A cached thread changed.
+    ThreadUpdate = "thread_update" => (crate::Thread, crate::Thread);
+    /// A thread changed, whether it is in the cache or not.
+    RawThreadUpdate = "raw_thread_update" => crate::RawThreadUpdateEvent;
+    /// A thread was deleted, whether it is in the cache or not.
+    RawThreadDelete = "raw_thread_delete" => crate::RawThreadDeleteEvent;
+    /// Someone joined a thread.
+    ThreadMemberJoin = "thread_member_join" => crate::ThreadMember;
+    /// Someone left a thread.
+    ThreadMemberRemove = "thread_member_remove" => crate::ThreadMember;
+    /// Someone left a thread, whether they are in the cache or not.
+    RawThreadMemberRemove = "raw_thread_member_remove" => crate::RawThreadMembersUpdate;
+    /// A stage instance started.
+    StageInstanceCreate = "stage_instance_create" => crate::StageInstance;
+    /// A stage instance ended.
+    StageInstanceDelete = "stage_instance_delete" => crate::StageInstance;
+    /// A stage instance changed.
+    StageInstanceUpdate = "stage_instance_update" => (crate::StageInstance, crate::StageInstance);
+    /// A scheduled event was created.
+    ScheduledEventCreate = "scheduled_event_create" => crate::ScheduledEvent;
+    /// A scheduled event was deleted.
+    ScheduledEventDelete = "scheduled_event_delete" => crate::ScheduledEvent;
+    /// A scheduled event changed.
+    ScheduledEventUpdate = "scheduled_event_update" => (crate::ScheduledEvent, crate::ScheduledEvent);
+    /// Someone is interested in a scheduled event.
+    ScheduledEventUserAdd = "scheduled_event_user_add" => (crate::ScheduledEvent, crate::User);
+    /// Someone is no longer interested in a scheduled event.
+    ScheduledEventUserRemove = "scheduled_event_user_remove" => (crate::ScheduledEvent, crate::User);
+    /// A soundboard sound was created.
+    SoundboardSoundCreate = "soundboard_sound_create" => crate::SoundboardSound;
+    /// A soundboard sound was deleted.
+    SoundboardSoundDelete = "soundboard_sound_delete" => crate::SoundboardSound;
+    /// A soundboard sound changed.
+    SoundboardSoundUpdate = "soundboard_sound_update" => (crate::SoundboardSound, crate::SoundboardSound);
+    /// Someone joined, left or moved between voice channels, or was muted, deafened and so on.
+    VoiceStateUpdate = "voice_state_update" => (crate::Member, crate::VoiceState, crate::VoiceState);
+    /// Someone sent an emoji or a soundboard sound in the bot's voice channel.
+    VoiceChannelEffect = "voice_channel_effect" => crate::VoiceChannelEffect;
+    /// Someone bought something or was given access to it.
+    EntitlementCreate = "entitlement_create" => crate::Entitlement;
+    /// An entitlement changed, for example because a subscription ended.
+    EntitlementUpdate = "entitlement_update" => crate::Entitlement;
+    /// An entitlement was deleted, for example after a refund.
+    EntitlementDelete = "entitlement_delete" => crate::Entitlement;
+    /// A subscription was created.
+    SubscriptionCreate = "subscription_create" => crate::Subscription;
+    /// A subscription changed.
+    SubscriptionUpdate = "subscription_update" => crate::Subscription;
+    /// A subscription was deleted.
+    SubscriptionDelete = "subscription_delete" => crate::Subscription;
     /// Someone used a command, component or modal. Prefer the higher-level ways of handling them.
     Interaction = "interaction" => crate::Interaction;
     /// A message was sent.
@@ -121,6 +299,7 @@ impl Dispatcher {
         id
     }
 
+    #[expect(dead_code, reason = "cogs remove listeners")]
     pub(crate) fn remove_listener(&self, id: ListenerId) {
         self.listeners.write().retain(|_, list| {
             list.retain(|(other, _)| *other != id);
@@ -217,4 +396,13 @@ mod tests {
         assert_eq!(error.to_string(), "handler panicked: boom 1");
         assert!(guarded(async { Ok(1) }).await.is_ok());
     }
+}
+
+/// Carries the arguments of `before_identify_hook`, which is a hook and never dispatched.
+#[doc(hidden)]
+#[derive(Debug)]
+pub struct BeforeIdentifyHook;
+impl Event for BeforeIdentifyHook {
+    const NAME: &'static str = "before_identify_hook";
+    type Args = (Option<u16>, bool);
 }

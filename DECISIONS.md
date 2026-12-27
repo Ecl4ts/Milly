@@ -60,7 +60,7 @@ Where the port had to choose, and why. Newest sections last.
 - The presence in IDENTIFY uses the documented `activities` list. discord.py sends the older `game` key.
   Not yet checked against real Discord.
 
-## Models
+## Models in use
 
 - Message, reaction and poll handles are snapshots too: `pin()` does not change `message.pinned`, and `edit()` returns
   the new message.
@@ -70,3 +70,46 @@ Where the port had to choose, and why. Newest sections last.
 - `TeamMember.team_id` replaces `.team`, which would be a reference cycle.
 - `start` leaves Ctrl+C and logging alone and `run` handles both, as in discord.py. `run` is awaited because the
   program already has a tokio runtime.
+- Keyword arguments of constructors are chained methods on the new object. Where a property has the same name, the
+  pair is `get_x()`/`set_x()`. `client.get_partial_messageable(id)` takes `.guild_id(..)` and `.type_(..)`.
+- Custom emojis in reactions are matched by ID, because the name can change.
+- Comparing roles of different guilds gives `None` (`PartialOrd`) where discord.py raises `RuntimeError`.
+- Attributes with several types are enums: `RoleIcon`, `DisplayIcon`, `ResolvedMessage`, `VocalGuildChannel`,
+  `OrObject<T>`. `Message.activity` is a struct instead of a dict.
+- `default_role()` and `top_role()` always return a role; if @everyone is not cached they build one. `guild.me()` is
+  an `Option`.
+- Methods with `*args` take an iterator: `add_roles([..])`, `add_tags`, `remove_tags`, `edit_role_positions`.
+- `Member::timeout` takes a `Duration`, a date or `None`. `VoiceState.afk` mirrors `suppress`, exactly as in
+  discord.py, which reads it from that key.
+- `Thread::category()`, `category_id()` and `permissions_for()` return a `Result`, because they fail with
+  `ClientException` when the parent channel is not cached.
+- `EditMessage.suppress` also exists on `PartialMessage`.
+- Response extras are typed: `set_extra(value)` and `extra::<T>()`.
+
+## Webhooks and the shop
+
+- There is no `session` argument. A webhook on its own makes a connection that its clones share. A `Client` that is
+  not logged in works as a shared session, through `.client(&client)`, and carries the proxy settings.
+- `send` gives `Option<WebhookMessage>`: `None` unless `.wait(true)`.
+- Webhooks use the rate limiter of the library instead of a lock per webhook.
+- `SyncWebhook` (feature `blocking`) is the same type; requests run with `.call()` instead of `.await`.
+- A missing token is always a `ValueError`. `interaction.followup()` is a method. The delay of
+  `WebhookMessage::delete` is `.delay(..)`.
+
+## Events and the cache
+
+- `parse_*` functions are in `src/state_events.rs`, under the names they have in discord.py's `state.py`.
+- Raw events have `data` as `Arc<Value>`. It is only built when a handler asks for the raw event.
+- `user_update` fires once per change, and the new user replaces the old one in every cached guild.
+- A message edit keeps the cached value of every field that the payload leaves out.
+- For a user who just connected, `before` in `voice_state_update` is a state without a channel.
+- `chunk()` and `query_members()` return an error if the shard starts a new session before the answer arrives.
+  discord.py waits forever.
+- `ready` does not fire once the client was closed.
+
+## Sharding
+
+- `change_presence()` has `.shard_id(..)` on `Client` too, where it does nothing useful with one shard.
+- `before_identify_hook(shard_id, initial)` is a `#[bot::event]` function, like `setup_hook`.
+- `shard_connect_timeout` also applies to reconnects. `shards()` lists the shards from launch on.
+- Ctrl+C sends a proper goodbye to Discord and waits up to 6 seconds for it.

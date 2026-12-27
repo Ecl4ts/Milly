@@ -11,15 +11,16 @@ use crate::channel::ChannelPayload;
 use crate::channel_requests::guild_channel;
 use crate::internal::{self, JsonMap, id_strings};
 use crate::member::MemberPayload;
+use crate::ready::ChunkQuery;
 use crate::role::positions_payload;
 use crate::state::State;
 use crate::threads::{ThreadData, ThreadMemberData};
 use crate::user::UserData;
-use crate::utils::{AsyncIterator, DateTime, image_field};
+use crate::utils::{AsyncIterator, DateTime, IntoNullableId, image_field};
 use crate::{
     Client, ContentFilter, CreateRole, Error, Guild, GuildChannel, Locale, MFALevel, Member,
     NotificationLevel, Object, OrObject, Result, Role, RoleData, SystemChannelFlags, TextChannel, Thread,
-    User, VerificationLevel, VoiceChannel,
+    User, VerificationLevel, VocalGuildChannel, VoiceChannel,
 };
 
 fn member(guild: &Guild, payload: MemberPayload) -> Result<Member> {
@@ -31,6 +32,120 @@ fn member(guild: &Guild, payload: MemberPayload) -> Result<Member> {
 
 fn id_text(id: Option<Option<u64>>) -> Option<Option<String>> {
     id.map(|id| id.map(|id| id.to_string()))
+}
+
+builder! {
+    /// The request made by [`Guild::chunk`].
+    pub struct Chunk => Vec<Member> {
+        [guild: Guild],
+        /// Whether to put the members in the cache. On by default.
+        cache: [set] bool,
+    }
+}
+
+impl Chunk {
+    async fn run(self) -> Result<Vec<Member>> {
+        let state = &self.guild.state;
+        if !state.options.read().intents.members {
+            return Err(Error::client("Intents.members must be enabled to use this."));
+        }
+        if state.get_guild(self.guild.id).is_none() {
+            return Ok(Vec::new());
+        }
+        state.chunk_guild(&self.guild, self.cache.unwrap_or(true)).await
+    }
+}
+
+builder! {
+    /// The request made by [`Guild::query_members`].
+    pub struct QueryMembers => Vec<Member> {
+        [guild: Guild],
+        /// What the username or nickname has to start with.
+        query: [into] String,
+        /// The most members to return, from 5 to 100. 5 by default.
+        limit: [set] u32,
+        /// Whether to load the members' presences too. Off by default, and needs the `presences` intent.
+        presences: [set] bool,
+        /// Whether to put the members in the cache. On by default.
+        cache: [set] bool,
+        /// The IDs of the members to look for, 100 at most, instead of a query.
+        user_ids: [ids] u64,
+    }
+}
+
+impl QueryMembers {
+    async fn run(self) -> Result<Vec<Member>> {
+        let state = &self.guild.state;
+        let presences = self.presences.unwrap_or(false);
+        if presences && !state.options.read().intents.presences {
+            return Err(Error::client("Intents.presences must be enabled to use this."));
+        }
+        match (&self.query, &self.user_ids) {
+            (Some(query), _) if query.is_empty() => {
+                return Err(Error::value("Cannot pass empty query string."));
+            }
+            (Some(_), Some(_)) => return Err(Error::value("Cannot pass both query and user_ids")),
+            (None, None) => return Err(Error::value("Must pass either query or user_ids")),
+            (None, Some(ids)) if ids.is_empty() => {
+                return Err(Error::value("user_ids must contain at least 1 value"));
+            }
+            _ => {}
+        }
+        let limit = match self.limit {
+            None | Some(0) => 5,
+            Some(limit) => limit.min(100),
+        };
+        let cache = self.cache.unwrap_or(true);
+        let query = ChunkQuery { query: self.query, limit, user_ids: self.user_ids, presences, cache };
+        state.query_members(&self.guild, query).await
+    }
+}
+
+builder! {
+    /// The request made by [`Guild::change_voice_state`].
+    pub struct ChangeVoiceState => () {
+        [guild: Guild, channel_id: Option<u64>],
+        /// Whether the bot should be self-muted. Off by default.
+        self_mute: [set] bool,
+        /// Whether the bot should be self-deafened. Off by default.
+        self_deaf: [set] bool,
+    }
+}
+
+impl ChangeVoiceState {
+    async fn run(self) -> Result<()> {
+        let shard = self.guild.state.shards.for_guild(Some(self.guild.id));
+        let shard = shard.ok_or_else(|| Error::client("The client is not connected"))?;
+        let data = serde_json::json!({
+            "guild_id": self.guild.id.to_string(),
+            "channel_id": self.channel_id.map(|id| id.to_string()),
+            "self_mute": self.self_mute.unwrap_or(false),
+            "self_deaf": self.self_deaf.unwrap_or(false),
+        });
+        shard.send(&serde_json::json!({ "op": 4, "d": data })).await
+    }
+}
+
+impl Guild {
+    /// Loads all members that are not in the cache yet, and returns every member. Needs the `members`
+    /// intent.
+    pub fn chunk(&self) -> Chunk {
+        Chunk::new(self.clone())
+    }
+
+    /// Asks for members by the start of their name, or by ID. Give either
+    /// [`query`](QueryMembers::query) or [`user_ids`](QueryMembers::user_ids).
+    ///
+    /// Fails with `Error::TimeoutError` if Discord does not answer within 30 seconds.
+    pub fn query_members(&self) -> QueryMembers {
+        QueryMembers::new(self.clone())
+    }
+
+    /// Moves the bot to a voice channel, or disconnects it with `None`. This only tells Discord; to play
+    /// audio, connect to the channel instead.
+    pub fn change_voice_state(&self, channel: impl IntoNullableId<VocalGuildChannel>) -> ChangeVoiceState {
+        ChangeVoiceState::new(self.clone(), channel.into_nullable_id())
+    }
 }
 
 builder! {

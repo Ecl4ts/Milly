@@ -111,7 +111,7 @@ pub struct MessageExtras {
     pub(crate) referenced: Option<Option<Arc<MessageData>>>,
     pub(crate) poll: Option<Arc<PollData>>,
     pub(crate) thread: Option<Arc<ThreadData>>,
-    call: Option<CallData>,
+    pub(crate) call: Option<CallData>,
     interaction: Option<InteractionData>,
     interaction_metadata: Option<InteractionMetadataData>,
     snapshots: Vec<Arc<MessageSnapshotData>>,
@@ -225,7 +225,7 @@ struct MessagePayload {
     #[serde(default)]
     thread: Option<Box<RawValue>>,
     #[serde(default, deserialize_with = "internal::lenient_opt")]
-    call: Option<CallData>,
+    pub(crate) call: Option<CallData>,
     #[serde(default, deserialize_with = "internal::lenient_opt")]
     interaction: Option<InteractionData>,
     #[serde(default, deserialize_with = "internal::lenient_opt")]

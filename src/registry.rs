@@ -33,6 +33,8 @@ pub enum Item {
     OnError(fn() -> ErrorHandler),
     /// `setup_hook`.
     SetupHook(fn() -> Handler),
+    /// `before_identify_hook`.
+    BeforeIdentifyHook(fn() -> Handler),
     /// A command.
     Command(fn() -> Command),
     /// The error handler of a command, which is identified by its function.
@@ -86,6 +88,9 @@ fn register_events(client: &Client, target: Target) {
             Item::Listener(name, handler) => drop(dispatcher.add_listener(name, handler())),
             Item::OnError(handler) => dispatcher.set_on_error(handler()),
             Item::SetupHook(handler) => *client.state.setup_hook.write() = Some(handler()),
+            Item::BeforeIdentifyHook(handler) => {
+                *client.state.before_identify_hook.write() = Some(handler());
+            }
             Item::Command(_) | Item::CommandError(..) => {}
         }
     }

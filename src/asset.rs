@@ -241,15 +241,6 @@ impl Asset {
         Self::new(http, path, cover_image.to_string(), false)
     }
 
-    pub(crate) fn from_scheduled_event_cover_image(
-        http: &HTTPClient,
-        event_id: u64,
-        cover_image: impl fmt::Display,
-    ) -> Self {
-        let path = format!("/guild-events/{event_id}/{cover_image}.png?size=1024");
-        Self::new(http, path, cover_image.to_string(), false)
-    }
-
     /// `path` is `banners`, `splashes` or `discovery-splashes`.
     pub(crate) fn from_guild_image(
         http: &HTTPClient,
@@ -264,23 +255,8 @@ impl Asset {
         Self::hashed(http, &format!("icons/{guild_id}"), icon, 1024)
     }
 
-    pub(crate) fn from_sticker_banner(http: &HTTPClient, banner: u64) -> Self {
-        let path = format!("/app-assets/710982414301790216/store/{banner}.png");
-        Self::new(http, path, banner.to_string(), false)
-    }
-
     pub(crate) fn from_user_banner(http: &HTTPClient, user_id: u64, banner: impl fmt::Display) -> Self {
         Self::hashed(http, &format!("banners/{user_id}"), banner, 512)
-    }
-
-    pub(crate) fn from_primary_guild(http: &HTTPClient, guild_id: u64, icon: impl fmt::Display) -> Self {
-        let path = format!("/guild-tag-badges/{guild_id}/{icon}.png?size=64");
-        Self::new(http, path, icon.to_string(), false)
-    }
-
-    pub(crate) fn from_user_collectible(http: &HTTPClient, asset: &str, animated: bool) -> Self {
-        let name = if animated { "asset.webm" } else { "static.png" };
-        Self::new(http, format!("/assets/collectibles/{asset}{name}"), asset, animated)
     }
 
     /// The address of the image.
@@ -467,17 +443,9 @@ mod tests {
                 false,
             ),
             (Asset::from_cover_image(&http, 1, "c"), "/app-assets/1/store/c.png?size=1024", false),
-            (
-                Asset::from_scheduled_event_cover_image(&http, 1, "c"),
-                "/guild-events/1/c.png?size=1024",
-                false,
-            ),
             (Asset::from_guild_image(&http, 1, "a_s", "splashes"), "/splashes/1/a_s.gif?size=1024", true),
             (Asset::from_guild_icon(&http, 1, "i"), "/icons/1/i.png?size=1024", false),
-            (Asset::from_sticker_banner(&http, 5), "/app-assets/710982414301790216/store/5.png", false),
             (Asset::from_user_banner(&http, 1, "a_b"), "/banners/1/a_b.gif?size=512", true),
-            (Asset::from_primary_guild(&http, 1, "b"), "/guild-tag-badges/1/b.png?size=64", false),
-            (Asset::from_user_collectible(&http, "n/x/", true), "/assets/collectibles/n/x/asset.webm", true),
         ];
         for (asset, path, animated) in cases {
             assert_eq!(asset.url(), format!("{}{path}", Asset::BASE));

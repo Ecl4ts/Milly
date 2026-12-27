@@ -24,8 +24,6 @@
 //! ```
 #![deny(missing_docs)]
 #![deny(unsafe_op_in_unsafe_fn)]
-// Parts of the foundation are written ahead of their users. Remove once every module is ported.
-#![allow(dead_code, unused_macros)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 // Lets the generated `::discord::` paths work in this crate's own tests.
@@ -69,7 +67,9 @@ mod permissions;
 mod poll;
 mod presences;
 mod primary_guild;
+mod raw_models;
 mod reaction;
+mod ready;
 mod role;
 mod scheduled_event;
 mod shard;
@@ -77,6 +77,7 @@ mod sku;
 mod soundboard;
 mod stage_instance;
 mod state;
+mod state_events;
 mod sticker;
 mod team;
 mod template;
@@ -132,9 +133,11 @@ pub use permissions::{PermissionOverwrite, Permissions};
 pub use poll::*;
 pub use presences::{ClientStatus, RawPresenceUpdateEvent};
 pub use primary_guild::PrimaryGuild;
+pub use raw_models::*;
 pub use reaction::*;
 pub use role::*;
 pub use scheduled_event::*;
+pub use shard::{AutoShardedClient, SessionStartLimits, ShardInfo};
 pub use sku::*;
 pub use soundboard::*;
 pub use stage_instance::*;

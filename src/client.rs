@@ -363,9 +363,15 @@ impl Client {
         self.state.clear();
     }
 
-    /// Seconds between a heartbeat and Discord's reply. Infinite if there was none yet.
+    /// Seconds between a heartbeat and Discord's reply. Infinite if there was none yet. With several shards
+    /// it is their average.
     pub fn latency(&self) -> f64 {
-        self.state.shards.shards.read().values().next().map_or(f64::INFINITY, |shard| shard.latency())
+        let shards = self.state.shards.shards.read();
+        if self.state.shards.is_auto() {
+            // With no shards this is NaN, as in discord.py.
+            return shards.values().map(|shard| shard.latency()).sum::<f64>() / shards.len() as f64;
+        }
+        shards.values().next().map_or(f64::INFINITY, |shard| shard.latency())
     }
 
     /// Whether the gateway connection is currently rate limited.
@@ -445,6 +451,9 @@ impl Client {
         if self.state.shards.shard_id.read().is_some() && self.state.shards.shard_count.read().is_none() {
             return Err(Error::client("When passing manual shard_id, you must provide a shard_count."));
         }
+        if self.state.shards.shard_ids.read().is_some() && self.state.shards.shard_count.read().is_none() {
+            return Err(Error::client("When passing manual shard_ids, you must provide a shard_count."));
+        }
         log::info!("logging in using static token");
         let text: Box<serde_json::value::RawValue> =
             self.state.http.static_login(token.as_ref().trim()).await?;
@@ -473,11 +482,11 @@ impl Client {
         Ok(())
     }
 
-    pub(crate) async fn call_before_identify_hook(
-        &self,
-        _shard_id: Option<u16>,
-        initial: bool,
-    ) -> Result<()> {
+    pub(crate) async fn call_before_identify_hook(&self, shard_id: Option<u16>, initial: bool) -> Result<()> {
+        let hook = self.state.before_identify_hook.read().clone();
+        if let Some(hook) = hook {
+            return guarded(hook(self, &(shard_id, initial))).await;
+        }
         if !initial {
             // Discord allows one identify every five seconds.
             tokio::time::sleep(Duration::from_secs(5)).await;
@@ -492,25 +501,55 @@ impl Client {
     }
 
     /// Keeps one shard connected.
-    async fn run_shard(&self, shard: Arc<Shard>, reconnect: bool) -> Result<()> {
+    async fn run_shard(&self, shard: Arc<Shard>, reconnect: bool, mut initial: bool) -> Result<()> {
+        // Only clients that shard automatically name the shard in events and retry the first connection.
+        let number = shard.id.filter(|_| self.state.shards.is_auto());
+        let disconnected = || {
+            self.state.dispatch::<events::Disconnect>(());
+            if let Some(number) = number {
+                self.state.dispatch::<events::ShardDisconnect>(number);
+            }
+        };
+        let mut launching = number.is_some();
+        let opened = shard.open.subscribe();
+        let mut closed = self.state.closed.subscribe();
         let mut backoff = ExponentialBackoff::new(1.0);
         let mut session = Session::default();
-        let (mut resume, mut initial) = (false, true);
+        let mut resume = false;
         while !self.is_closed() {
             let result = gateway::run(&self.state, &shard, &mut session, resume, initial).await;
             initial = false;
+            launching &= !opened.has_changed().unwrap_or(true);
             let error = match result {
                 Ok(Exit::Shutdown) => return Ok(()),
+                Ok(Exit::Disconnected) => {
+                    if let Some(number) = number {
+                        self.state.dispatch::<events::ShardDisconnect>(number);
+                    }
+                    (session, resume) = (Session::default(), false);
+                    let mut wanted = shard.wanted.subscribe();
+                    tokio::select! {
+                        _ = wanted.wait_for(|wanted| *wanted) => continue,
+                        _ = closed.wait_for(|closed| *closed) => return Ok(()),
+                    }
+                }
                 Ok(Exit::Reconnect { resume: again }) => {
                     let op = if again { "RESUME" } else { "IDENTIFY" };
                     log::debug!("Got a request to {op} the websocket.");
-                    self.state.dispatch::<events::Disconnect>(());
+                    disconnected();
                     resume = again;
                     continue;
                 }
                 Err(error) => error,
             };
-            self.state.dispatch::<events::Disconnect>(());
+            if launching {
+                log::error!("Failed to connect for shard_id: {:?}. Retrying...: {error:?}", shard.id);
+                tokio::select! {
+                    () = tokio::time::sleep(Duration::from_secs(5)) => continue,
+                    _ = closed.wait_for(|closed| *closed) => return Ok(()),
+                }
+            }
+            disconnected();
             if self.is_closed() {
                 return Ok(());
             }
@@ -527,7 +566,6 @@ impl Client {
             }
             let retry = backoff.delay();
             log::error!("Attempting a reconnect in {:.2}s: {error:?}", retry.as_secs_f64());
-            let mut closed = self.state.closed.subscribe();
             tokio::select! {
                 () = tokio::time::sleep(retry) => {}
                 _ = closed.wait_for(|closed| *closed) => return Ok(()),
@@ -536,6 +574,38 @@ impl Client {
             resume = session.id.is_some();
         }
         Ok(())
+    }
+
+    /// Launches all shards one after another and keeps them connected. An error that ends one ends them all.
+    async fn run_shards(&self, reconnect: bool) -> Result<()> {
+        let shards = &self.state.shards;
+        if shards.shard_count.read().is_none() {
+            let gateway = crate::shard::bot_gateway(&self.state).await?;
+            *shards.shard_count.write() = Some(gateway.shards);
+            self.state.options.write().gateway_url = gateway.url;
+        }
+        let mut running = tokio::task::JoinSet::new();
+        for (index, id) in shards.ids().into_iter().enumerate() {
+            let shard = Shard::new(Some(id));
+            shards.shards.write().insert(id, shard.clone());
+            let mut open = shard.open.subscribe();
+            let mut closed = self.state.closed.subscribe();
+            let client = self.clone();
+            running.spawn(async move { client.run_shard(shard, reconnect, index == 0).await });
+            tokio::select! {
+                _ = open.wait_for(|open| *open) => {}
+                _ = closed.wait_for(|closed| *closed) => break,
+            }
+        }
+        let mut result = Ok(());
+        while let Some(ended) = running.join_next().await {
+            let ended = ended.map_err(Error::from).and_then(|ended| ended);
+            if ended.is_err() {
+                self.close().await;
+                result = result.and(ended);
+            }
+        }
+        result
     }
 
     /// Logs in and connects. Unlike [`run`](Self::run) it leaves logging and Ctrl+C to you.
@@ -570,6 +640,8 @@ builder! {
         activity: [into] ActivityTypes,
         /// The bot's status. Online by default.
         status: [set] Status,
+        /// The shard to change it on, for a client with several. All of them by default.
+        shard_id: [set] u16,
     }
 }
 
@@ -577,7 +649,15 @@ impl ChangePresence {
     async fn run(self) -> Result<()> {
         let status = self.status.unwrap_or(Status::Online);
         let presence = presence_payload(self.activity.as_ref(), status);
-        let shards: Vec<_> = self.state.shards.shards.read().values().cloned().collect();
+        let only = self.shard_id;
+        let shards: Vec<_> = {
+            let shards = self.state.shards.shards.read();
+            if let Some(id) = only.filter(|id| !shards.contains_key(id)) {
+                return Err(Error::value(format!("There is no shard with ID {id}")));
+            }
+            let chosen = shards.iter().filter(|(id, _)| only.is_none_or(|only| **id == only));
+            chosen.map(|(_, shard)| shard.clone()).collect()
+        };
         if shards.is_empty() {
             return Err(Error::client("The client is not connected"));
         }
@@ -588,6 +668,9 @@ impl ChangePresence {
         let presence = Presence::own(status, self.activity);
         let Some(me) = self.state.self_id() else { return Ok(()) };
         for guild in self.state.guilds() {
+            if only.is_some_and(|only| guild.shard_id() != only) {
+                continue;
+            }
             if let Some(member) = guild.store.write().members.get_mut(&me) {
                 Arc::make_mut(member).presence = Some(presence.clone());
             }
@@ -637,10 +720,14 @@ builder! {
 impl Connect {
     async fn run(self) -> Result<()> {
         let state = &self.client.state;
+        let reconnect = self.reconnect.unwrap_or(true);
+        if state.shards.is_auto() {
+            return self.client.run_shards(reconnect).await;
+        }
         let shard_id = *state.shards.shard_id.read();
         let shard = Shard::new(shard_id);
         state.shards.shards.write().insert(shard_id.unwrap_or(0), shard.clone());
-        self.client.run_shard(shard, self.reconnect.unwrap_or(true)).await
+        self.client.run_shard(shard, reconnect, true).await
     }
 }
 
@@ -698,9 +785,15 @@ impl Run {
                 .root(self.root_logger.unwrap_or(false))
                 .init();
         }
+        let mut running =
+            self.client.start(self.token).reconnect(self.reconnect.unwrap_or(true)).into_future();
         let result = tokio::select! {
-            result = self.client.start(self.token).reconnect(self.reconnect.unwrap_or(true)) => result,
-            _ = tokio::signal::ctrl_c() => Ok(()),
+            result = &mut running => result,
+            _ = tokio::signal::ctrl_c() => {
+                self.client.close().await;
+                // Lets the shards say goodbye, so that the bot goes offline at once.
+                tokio::time::timeout(Duration::from_secs(6), running).await.unwrap_or(Ok(()))
+            }
         };
         self.client.close().await;
         result

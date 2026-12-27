@@ -11,7 +11,7 @@ use serde::Deserialize;
 use serde_json::json;
 use serde_json::value::RawValue;
 use tokio::net::TcpStream;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Message as Frame;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
@@ -226,6 +226,10 @@ pub(crate) struct Shard {
     queue: Mutex<Option<mpsc::Receiver<String>>>,
     latency: AtomicU64,
     limiter: Mutex<GatewayRatelimiter>,
+    /// Whether there is a connection that has identified or resumed.
+    pub(crate) open: watch::Sender<bool>,
+    /// False while the shard was disconnected by hand.
+    pub(crate) wanted: watch::Sender<bool>,
 }
 
 impl Shard {
@@ -237,6 +241,8 @@ impl Shard {
             queue: Mutex::new(Some(queue)),
             latency: AtomicU64::new(f64::INFINITY.to_bits()),
             limiter: Mutex::new(GatewayRatelimiter::new(110, Duration::from_secs(60))),
+            open: watch::Sender::new(false),
+            wanted: watch::Sender::new(true),
         })
     }
 
@@ -249,8 +255,12 @@ impl Shard {
         self.limiter.lock().is_ratelimited()
     }
 
+    /// Receivers only see real changes, so that a failed attempt does not look like a connection.
+    fn set_open(&self, open: bool) {
+        self.open.send_if_modified(|current| std::mem::replace(current, open) != open);
+    }
+
     /// Queues a command. Waits if the queue is full.
-    #[allow(dead_code)]
     pub(crate) async fn send(&self, payload: &serde_json::Value) -> Result<()> {
         let closed = |_| Error::client("The gateway connection is closed");
         self.commands.send(payload.to_string()).await.map_err(closed)
@@ -275,6 +285,8 @@ pub(crate) struct Session {
 pub(crate) enum Exit {
     /// Reconnect, and resume if possible.
     Reconnect { resume: bool },
+    /// The shard was disconnected by hand.
+    Disconnected,
     /// The client was closed.
     Shutdown,
 }
@@ -314,6 +326,8 @@ pub(crate) async fn run(
         (options.gateway_url.clone(), options.heartbeat_timeout, options.enable_debug_events)
     };
     let mut closed = state.closed.subscribe();
+    let mut wanted = shard.wanted.subscribe();
+    let connect_timeout = *state.shards.connect_timeout.read();
     let base = session.gateway.as_ref().filter(|_| resume).unwrap_or(&default_url);
     let mut url =
         format!("{}/?v={}&encoding=json", base.trim_end_matches('/'), crate::http::INTERNAL_API_VERSION);
@@ -323,7 +337,7 @@ pub(crate) async fn run(
     }
     let http = state.http.options();
     let proxy = http.proxy.map(|url| (url, http.proxy_auth));
-    let connect = tokio::time::timeout(Duration::from_secs(60), ws_connect(&url, proxy));
+    let connect = tokio::time::timeout(connect_timeout, ws_connect(&url, proxy));
     let socket = tokio::select! {
         socket = connect => socket??,
         _ = closed.wait_for(|closed| *closed) => return Ok(Exit::Shutdown),
@@ -339,15 +353,17 @@ pub(crate) async fn run(
     let result = tokio::select! {
         result = connection.poll(&mut queue, timeout, resume, initial) => result,
         _ = closed.wait_for(|closed| *closed) => Ok(Exit::Shutdown),
+        _ = wanted.wait_for(|wanted| !*wanted) => Ok(Exit::Disconnected),
     };
     *shard.queue.lock() = Some(queue);
     let code = match &result {
-        Ok(Exit::Shutdown | Exit::Reconnect { resume: false }) => 1000,
+        Ok(Exit::Shutdown | Exit::Disconnected | Exit::Reconnect { resume: false }) => 1000,
         // Anything but 1000 and 1001 keeps the session alive on Discord's side.
         _ => 4000,
     };
     let frame = CloseFrame { code: CloseCode::from(code), reason: "".into() };
     let _ = tokio::time::timeout(Duration::from_secs(5), connection.socket.close(Some(frame))).await;
+    shard.set_open(false);
     result
 }
 
@@ -570,6 +586,7 @@ impl Connection<'_> {
                 } else {
                     self.identify(initial).await?;
                 }
+                self.shard.set_open(true);
             }
             INVALIDATE_SESSION => {
                 if raw.trim() == "true" {

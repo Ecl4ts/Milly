@@ -2,14 +2,14 @@
 
 use std::any::{Any, TypeId};
 use std::collections::{HashMap, VecDeque};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::value::RawValue;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::watch;
 
 use crate::channel::*;
 use crate::client::Client;
@@ -23,6 +23,7 @@ use crate::internal::{self, IdMap, Mutex, RwLock};
 use crate::member::MemberPayload;
 use crate::message::{Message, MessageData};
 use crate::presences::PresencePayload;
+use crate::ready::{ChunkRequests, ReadyShards};
 use crate::role::RoleData;
 use crate::shard::ShardManager;
 use crate::threads::{Thread, ThreadData};
@@ -69,7 +70,6 @@ impl Options {
         self.member_cache_flags.map_or(Ok(()), |flags| flags.verify_intents(&self.intents))
     }
 
-    #[allow(dead_code)]
     pub(crate) fn chunk_guilds(&self) -> bool {
         self.chunk_guilds_at_startup.unwrap_or(self.intents.members)
     }
@@ -179,8 +179,10 @@ pub(crate) struct ConnectionState {
     /// The `commands::Bot` built on this client, if there is one.
     pub(crate) bot: OnceLock<Arc<crate::ext::commands::bot::BotInner>>,
     pub(crate) setup_hook: RwLock<Option<events::Handler>>,
+    pub(crate) before_identify_hook: RwLock<Option<events::Handler>>,
     pub(crate) data: RwLock<HashMap<TypeId, Arc<dyn Any + Send + Sync>>>,
-    ready_guilds: Mutex<Option<mpsc::UnboundedSender<Guild>>>,
+    pub(crate) ready_shards: Mutex<ReadyShards>,
+    pub(crate) chunk_requests: Mutex<ChunkRequests>,
 }
 
 impl std::fmt::Debug for ConnectionState {
@@ -219,8 +221,10 @@ impl ConnectionState {
             closed: watch::Sender::new(false),
             bot: OnceLock::new(),
             setup_hook: RwLock::new(None),
+            before_identify_hook: RwLock::new(None),
             data: RwLock::default(),
-            ready_guilds: Mutex::new(None),
+            ready_shards: Mutex::default(),
+            chunk_requests: Mutex::default(),
         })
     }
 
@@ -400,116 +404,32 @@ impl ConnectionState {
     // Gateway events.
 
     /// Applies one event. `raw` is the `d` part of the payload and is not kept.
-    pub(crate) fn parse_event(self: &Arc<Self>, _shard: &Arc<Shard>, name: &str, raw: &str) {
+    pub(crate) fn parse_event(self: &Arc<Self>, shard: &Arc<Shard>, name: &str, raw: &str) {
         let result = match name {
-            "READY" => self.parse_ready(raw),
+            "READY" => self.parse_ready(shard, raw),
             "RESUMED" => {
                 self.dispatch::<events::Resumed>(());
+                if self.shards.is_auto() {
+                    self.dispatch::<events::ShardResumed>(shard.id.unwrap_or(0));
+                }
                 Ok(())
             }
-            "GUILD_CREATE" => self.parse_guild_create(raw),
+            "GUILD_CREATE" => self.parse_guild_create(shard, raw),
+            "GUILD_MEMBERS_CHUNK" => self.parse_guild_members_chunk(raw),
             "MESSAGE_CREATE" => self.parse_message_create(raw),
             "INTERACTION_CREATE" => {
                 self.parse_interaction_create(raw);
                 Ok(())
             }
-            _ => {
-                log::debug!("Unknown event {name}.");
-                Ok(())
-            }
+            _ => self.parse_model_event(name, raw).map(|known| {
+                if !known {
+                    log::debug!("Unknown event {name}.");
+                }
+            }),
         };
         if let Err(error) = result {
             log::error!("Could not process a {name} event: {error}");
         }
-    }
-
-    fn parse_ready(self: &Arc<Self>, raw: &str) -> serde_json::Result<()> {
-        #[derive(Deserialize)]
-        struct Ready<'a> {
-            #[serde(borrow)]
-            user: &'a RawValue,
-            #[serde(default, deserialize_with = "internal::lenient")]
-            guilds: Vec<UnavailableGuild>,
-            application: Option<PartialApplication>,
-        }
-        #[derive(Deserialize)]
-        struct UnavailableGuild {
-            #[serde(deserialize_with = "internal::id")]
-            id: u64,
-        }
-        #[derive(Deserialize)]
-        struct PartialApplication {
-            #[serde(deserialize_with = "internal::id")]
-            id: u64,
-        }
-
-        let ready: Ready<'_> = serde_json::from_str(raw)?;
-        self.clear();
-        let user = ClientUserData::from_json(ready.user.get())?;
-        *self.user.write() = Some(Arc::new(user));
-        if let Some(application) = ready.application {
-            let _ =
-                self.application_id.compare_exchange(0, application.id, Ordering::Relaxed, Ordering::Relaxed);
-        }
-        {
-            let mut guilds = self.cache.guilds.write();
-            for guild in ready.guilds {
-                let data = GuildData { id: guild.id, unavailable: true, ..GuildData::default() };
-                guilds.insert(guild.id, CachedGuild { data: Arc::new(data), store: Arc::default() });
-            }
-        }
-        self.dispatch::<events::Connect>(());
-
-        let (tx, rx) = mpsc::unbounded_channel();
-        // Replacing the sender ends a ready task left over from an earlier session.
-        *self.ready_guilds.lock() = Some(tx);
-        let state = self.clone();
-        tokio::spawn(async move { state.delay_ready(rx).await });
-        Ok(())
-    }
-
-    /// Waits until guilds stop arriving, then announces that the bot is ready.
-    async fn delay_ready(self: Arc<Self>, mut guilds: mpsc::UnboundedReceiver<Guild>) {
-        let timeout = self.options.read().guild_ready_timeout;
-        loop {
-            match tokio::time::timeout(timeout, guilds.recv()).await {
-                Ok(Some(guild)) => self.announce_guild(guild),
-                // Another READY took over.
-                Ok(None) => return,
-                Err(_) => break,
-            }
-        }
-        *self.ready_guilds.lock() = None;
-        self.ready.send_replace(true);
-        self.dispatch::<events::Ready>(());
-    }
-
-    fn announce_guild(self: &Arc<Self>, guild: Guild) {
-        self.dispatch::<events::GuildAvailable>(guild);
-    }
-
-    fn parse_guild_create(self: &Arc<Self>, raw: &str) -> serde_json::Result<()> {
-        #[derive(Deserialize)]
-        struct Unavailable {
-            unavailable: Option<bool>,
-        }
-        if serde_json::from_str::<Unavailable>(raw)?.unavailable == Some(true) {
-            return Ok(());
-        }
-        let data: GuildData = serde_json::from_str(raw)?;
-        let was_known = self.cache.guilds.read().contains_key(&data.id);
-        let store = self.guild_store(&data, raw)?;
-        let cached = CachedGuild { data: Arc::new(data), store: Arc::new(RwLock::new(store)) };
-        let guild = self.guild(&cached);
-        self.cache.guilds.write().insert(guild.id, cached);
-
-        let waiting = self.ready_guilds.lock();
-        match &*waiting {
-            Some(ready) => drop(ready.send(guild)),
-            None if was_known => self.announce_guild(guild),
-            None => self.dispatch::<events::GuildJoin>(guild),
-        }
-        Ok(())
     }
 
     /// Reads any channel object. The guild it is in does not have to be cached.
@@ -609,7 +529,7 @@ impl ConnectionState {
         }
         store.stickers = contents.stickers.into_iter().map(|s| (s.id, Arc::new(s))).collect();
         store.scheduled_events =
-            contents.guild_scheduled_events.into_iter().map(|e| (e.id, Arc::new(e))).collect();
+            contents.guild_scheduled_events.into_iter().map(|e| (e.id, e.cached(self))).collect();
         store.stage_instances = contents.stage_instances.into_iter().map(|s| (s.id, Arc::new(s))).collect();
         store.soundboard_sounds =
             contents.soundboard_sounds.into_iter().map(|s| (s.id, Arc::new(s))).collect();

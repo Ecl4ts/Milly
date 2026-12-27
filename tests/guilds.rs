@@ -4,8 +4,11 @@ mod common;
 
 use std::time::Duration;
 
-use discord::OrObject;
 use discord::prelude::*;
+use discord::{
+    BaseSoundboardSound, Collectible, CollectibleType, NameplatePalette, OrObject, PrimaryGuild,
+    SoundboardDefaultSound, StickerPack,
+};
 use discord_mock::{Reply, data};
 use serde_json::{Value, json};
 
@@ -295,4 +298,48 @@ async fn client_fetches() {
     );
     let guild = world.bot.fetch_guild(data::GUILD_ID).with_counts(false).await.unwrap();
     assert_eq!((guild.name.as_str(), guild.members().len()), ("Mock Guild", 0));
+}
+
+#[tokio::test]
+async fn shop_and_soundboard_fetches() {
+    let world = common::world(vec![data::guild()]).await;
+    world.mock.on("GET", "/users/{u}", |_| {
+        let mut user = data::user(55, "eve");
+        user["primary_guild"] =
+            json!({ "identity_guild_id": "1", "identity_enabled": true, "tag": "ABC", "badge": "b" });
+        user["collectibles"] =
+            json!({ "nameplate": { "sku_id": "9", "asset": "n/x/", "label": "Fern", "palette": "forest" } });
+        Reply::json(user)
+    });
+    world.mock.on("GET", "/sticker-packs", |_| {
+        Reply::json(json!({ "sticker_packs": [{ "id": "8", "stickers": [], "name": "Cats", "sku_id": "2",
+            "description": "Meow", "banner_asset_id": "5" }] }))
+    });
+    world.mock.on("GET", "/soundboard-default-sounds", |_| {
+        Reply::json(json!([{ "sound_id": "3", "name": "quack", "volume": 1.0, "emoji_name": "🦆",
+            "emoji_id": null, "available": true }]))
+    });
+    let cdn = |path: &str| format!("https://cdn.discordapp.com/{path}");
+
+    let user = world.bot.fetch_user(55).await.unwrap();
+    let guild: PrimaryGuild = user.primary_guild();
+    assert_eq!((guild.id, guild.tag.as_deref(), guild.identity_enabled), (Some(1), Some("ABC"), Some(true)));
+    assert_eq!(guild.badge().unwrap().url(), cdn("guild-tag-badges/1/b.png?size=64"));
+    let nameplate: Collectible = user.collectibles().remove(0);
+    assert_eq!(
+        (nameplate.type_, nameplate.sku_id, &*nameplate.label),
+        (CollectibleType::Nameplate, 9, "Fern")
+    );
+    assert_eq!(nameplate.palette, Some(NameplatePalette::Forest));
+    assert_eq!(nameplate.static_().url(), cdn("assets/collectibles/n/x/static.png"));
+    assert_eq!(nameplate.animated().url(), cdn("assets/collectibles/n/x/asset.webm"));
+
+    let pack: StickerPack = world.bot.fetch_premium_sticker_packs().await.unwrap().remove(0);
+    assert_eq!((pack.id, &*pack.name, pack.sku_id, &*pack.description), (8, "Cats", 2, "Meow"));
+    assert_eq!(pack.banner().unwrap().url(), cdn("app-assets/710982414301790216/store/5.png"));
+
+    let sound: SoundboardDefaultSound = world.bot.fetch_soundboard_default_sounds().await.unwrap().remove(0);
+    assert_eq!((sound.id, &*sound.name, sound.volume, &*sound.emoji.name), (3, "quack", 1.0, "🦆"));
+    let base: &BaseSoundboardSound = &sound;
+    assert_eq!(base.id, 3);
 }

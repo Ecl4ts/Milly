@@ -146,6 +146,49 @@ impl Bot {
     }
 }
 
+/// A [`Bot`] that splits its guilds over several connections, like
+/// [`AutoShardedClient`](crate::AutoShardedClient).
+#[derive(Clone, Debug)]
+pub struct AutoShardedBot {
+    bot: Bot,
+}
+
+impl Deref for AutoShardedBot {
+    type Target = Bot;
+    fn deref(&self) -> &Bot {
+        &self.bot
+    }
+}
+
+crate::client::client_options!(AutoShardedBot);
+crate::shard::sharded_methods!(AutoShardedBot);
+
+impl AutoShardedBot {
+    /// Creates a bot. Everything marked with `#[bot::command]`, `#[bot::event]` and so on is added
+    /// to it.
+    pub fn new(command_prefix: impl Into<String>, intents: Intents) -> Self {
+        let bot = Bot::new(command_prefix, intents);
+        bot.state.shards.make_auto();
+        Self { bot }
+    }
+
+    /// Creates a bot without adding anything to it, for programs that run several different bots.
+    pub fn empty(command_prefix: impl Into<String>, intents: Intents) -> Self {
+        let bot = Bot::empty(command_prefix, intents);
+        bot.state.shards.make_auto();
+        Self { bot }
+    }
+}
+
+impl FromClient for AutoShardedBot {
+    fn from_client(client: &Client) -> Result<Self> {
+        if !client.state.shards.is_auto() {
+            return Err(Error::type_("this client is not a `commands::AutoShardedBot`"));
+        }
+        Ok(Self { bot: Bot::from_client(client)? })
+    }
+}
+
 fn default_on_message() -> events::Handler {
     Arc::new(|client, args| {
         let message = args.downcast_ref::<Message>().cloned();

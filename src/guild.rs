@@ -221,6 +221,11 @@ impl Guild {
         self.store.read().member_count
     }
 
+    /// The number of the shard that this guild belongs to. 0 without sharding.
+    pub fn shard_id(&self) -> u16 {
+        self.state.shards.id_for(self.id)
+    }
+
     /// Whether all members are in the cache.
     pub fn chunked(&self) -> bool {
         let store = self.store.read();

@@ -42,6 +42,7 @@ pub(crate) struct ResolvedData {
 
 /// An option of a slash command that was filled in.
 #[derive(Clone, Debug, Deserialize)]
+#[expect(dead_code, reason = "read by app_commands")]
 pub(crate) struct OptionData {
     pub(crate) name: String,
     #[serde(rename = "type", default)]
@@ -57,6 +58,7 @@ pub(crate) struct OptionData {
 
 /// A component of a submitted modal.
 #[derive(Clone, Debug, Deserialize)]
+#[expect(dead_code, reason = "read by modals")]
 pub(crate) struct SubmittedComponent {
     #[serde(rename = "type", default)]
     pub(crate) kind: ComponentType,

@@ -215,7 +215,9 @@ pub fn handler(
         ::discord::__private::event_handler::<#marker, _>(|__client, __args| async move {
             #[allow(unused_variables)]
             let #pattern = __args;
-            ::discord::__private::IntoHandlerResult::into_handler_result(#function(#(#call),*).await)
+            #[allow(clippy::clone_on_copy)]
+            let __result = #function(#(#call),*).await;
+            ::discord::__private::IntoHandlerResult::into_handler_result(__result)
         })
     }
 }
@@ -243,6 +245,12 @@ pub fn event(args: TokenStream, item: ItemFn, target: &str) -> Result<TokenStrea
         let call = match_params(&function.params, &[], "setup_hook", 0)?;
         let handler = handler(&path, &quote!(::discord::events::Connect), &call, 0);
         return Ok(register(&function, target, &quote!(SetupHook(|| #handler))));
+    }
+    if ident == "before_identify_hook" {
+        let names = ["shard_id", "initial"];
+        let call = match_params(&function.params, &names, "before_identify_hook", 0)?;
+        let handler = handler(&path, &quote!(::discord::events::BeforeIdentifyHook), &call, 2);
+        return Ok(register(&function, target, &quote!(BeforeIdentifyHook(|| #handler))));
     }
     if ident == "on_error" {
         let call = match_params(&function.params, &["event", "error"], "error", 0)?;

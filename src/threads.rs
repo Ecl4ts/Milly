@@ -65,7 +65,7 @@ pub(crate) struct ThreadExtras {
 }
 
 /// What is stored about a thread. Reach it through [`Thread`], which dereferences to it.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct ThreadData {
     pub(crate) object: Object,

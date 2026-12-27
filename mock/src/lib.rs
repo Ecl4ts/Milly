@@ -231,9 +231,10 @@ impl Mock {
         mock.on("GET", "/users/@me", |_| Reply::json(data::bot_user()));
         mock.on("GET", "/applications/@me", |_| Reply::json(data::application()));
         mock.on("GET", "/oauth2/applications/@me", |_| Reply::json(data::application()));
-        mock.on("GET", "/gateway/bot", |_| {
+        let url = mock.gateway_url();
+        mock.on("GET", "/gateway/bot", move |_| {
             let limit = json!({ "total": 1000, "remaining": 999, "reset_after": 0, "max_concurrency": 1 });
-            Reply::json(json!({ "url": "ws://unused", "shards": 1, "session_start_limit": limit }))
+            Reply::json(json!({ "url": url, "shards": 1, "session_start_limit": limit }))
         });
         mock
     }
