@@ -6,13 +6,14 @@ use common::{World, world};
 use discord::prelude::*;
 use discord::{
     AuditLogAction, AuditLogEntry, AutoModAction, AutoModRule, AutoModRuleActionType, AutoModRuleTriggerType,
-    BotIntegration, ChannelType, EntitlementType, EventStatus, ExpireBehaviour, Integration,
+    BotIntegration, ChannelType, ClientStatus, EntitlementType, EventStatus, ExpireBehaviour, Integration,
     IntegrationAccount, IntegrationApplication, RawAppCommandPermissionsUpdateEvent,
     RawBulkMessageDeleteEvent, RawIntegrationDeleteEvent, RawMemberRemoveEvent, RawMessageDeleteEvent,
-    RawMessageUpdateEvent, RawPollVoteActionEvent, RawReactionActionEvent, RawReactionClearEmojiEvent,
-    RawReactionClearEvent, RawThreadDeleteEvent, RawThreadMembersUpdate, RawThreadUpdateEvent,
-    RawTypingEvent, Reaction, ReactionType, ScheduledEvent, SoundboardSound, StageChannel, StageInstance,
-    Status, StreamIntegration, SubscriptionStatus, VoiceChannelEffectAnimationType,
+    RawMessageUpdateEvent, RawPollVoteActionEvent, RawPresenceUpdateEvent, RawReactionActionEvent,
+    RawReactionClearEmojiEvent, RawReactionClearEvent, RawThreadDeleteEvent, RawThreadMembersUpdate,
+    RawThreadUpdateEvent, RawTypingEvent, Reaction, ReactionType, ScheduledEvent, SoundboardSound,
+    StageChannel, StageInstance, Status, StreamIntegration, SubscriptionStatus,
+    VoiceChannelEffectAnimationType,
 };
 use discord_mock::{
     Reply,
@@ -206,9 +207,18 @@ async fn raw_presences_replace_the_normal_event() {
     world.bot.wait_until_ready().await;
     let online = in_guild(json!({ "user": { "id": USER_ID.to_string() }, "status": "dnd",
         "activities": [{ "name": "chess", "type": 0 }], "client_status": { "web": "dnd" } }));
-    let raw = world.event::<events::RawPresenceUpdate>("PRESENCE_UPDATE", online).await;
+    let raw: RawPresenceUpdateEvent =
+        world.event::<events::RawPresenceUpdate>("PRESENCE_UPDATE", online).await;
     assert_eq!((raw.user_id, raw.guild_id), (USER_ID, Some(GUILD_ID)));
-    assert_eq!(raw.client_status.web_status(), Status::Dnd);
+    assert_eq!(raw.guild, Some(world.guild()));
+    let status: &ClientStatus = &raw.client_status;
+    assert_eq!((status.status(), status.raw_status()), (Status::Dnd, "dnd"));
+    assert_eq!((status.web, status.web_status()), (Some(Status::Dnd), Status::Dnd));
+    assert_eq!((status.mobile, status.mobile_status()), (None, Status::Offline));
+    assert_eq!(
+        (status.desktop, status.desktop_status(), status.is_on_mobile()),
+        (None, Status::Offline, false)
+    );
     assert_eq!(raw.activities[0].name(), Some("chess"));
 }
 

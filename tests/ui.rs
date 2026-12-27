@@ -12,8 +12,10 @@ use discord::ui::{
     RoleSelect, Section, Select, SelectedChannel, Separator, TextDisplay, TextInput, Thumbnail, UserSelect,
 };
 use discord::{
-    ChannelType, CheckboxGroupOption, MediaGalleryItem, PartialEmoji, RadioGroupOption, SelectOption,
-    SeparatorSpacing, TextStyle,
+    ChannelType, CheckboxComponent, CheckboxGroupComponent, CheckboxGroupOption, Component, ComponentType,
+    FileComponent, FileUploadComponent, LabelComponent, MediaGalleryComponent, MediaGalleryItem,
+    MediaItemLoadingState, PartialEmoji, RadioGroupComponent, RadioGroupOption, SectionComponent, SelectMenu,
+    SelectOption, SeparatorComponent, SeparatorSpacing, TextStyle, ThumbnailComponent, UnfurledMediaItem,
 };
 use discord_mock::data;
 use serde_json::{Value, json};
@@ -451,4 +453,128 @@ async fn views_from_messages_and_refreshes() {
     .await;
     assert_eq!((button.get_label().as_deref(), button.get_style()), (Some("New"), ButtonStyle::Danger));
     assert!(button.is_disabled());
+}
+
+/// Parses a component the way it arrives in a message, and checks that sending it back loses nothing.
+fn parsed(json: Value) -> Component {
+    let component: Component = serde_json::from_str(&json.to_string()).unwrap();
+    let again: Component = serde_json::from_str(&component.to_dict().to_string()).unwrap();
+    assert_eq!(again.to_dict(), component.to_dict());
+    component
+}
+
+#[test]
+fn received_components() {
+    let media = json!({ "url": "https://x/a.png", "proxy_url": "https://proxy/a.png", "height": 10, "width": 20,
+                        "content_type": "image/png", "placeholder": "abc", "placeholder_version": 1, "flags": 32,
+                        "loading_state": 2, "attachment_id": "77" });
+    let option = json!({ "label": "One", "value": "1", "description": "First", "default": true });
+    let text = json!({ "type": 10, "id": 3, "content": "hi" });
+
+    let Component::SelectMenu(menu) =
+        parsed(json!({ "type": 3, "id": 4, "custom_id": "s", "placeholder": "Pick",
+        "min_values": 0, "max_values": 2, "required": true, "disabled": true, "options": [option] }))
+    else {
+        panic!()
+    };
+    let menu: SelectMenu = menu;
+    assert_eq!((menu.type_, menu.id, menu.custom_id.as_str()), (ComponentType::Select, Some(4), "s"));
+    assert_eq!((menu.min_values, menu.max_values, menu.required, menu.disabled), (0, 2, true, true));
+    assert_eq!((menu.placeholder.as_deref(), menu.options[0].label.as_str()), (Some("Pick"), "One"));
+    let Component::SelectMenu(menu) = parsed(json!({ "type": 8, "custom_id": "c", "channel_types": [0, 99],
+        "default_values": [{ "id": "5", "type": "channel" }] }))
+    else {
+        panic!()
+    };
+    assert_eq!((menu.min_values, menu.max_values, menu.default_values[0].id), (1, 1, 5));
+    assert_eq!(menu.channel_types, [discord::ChannelType::Text, discord::ChannelType::Other(99)]);
+
+    let button = json!({ "type": 2, "style": 1, "custom_id": "b", "label": "Go" });
+    let section = parsed(json!({ "type": 9, "components": [text], "accessory": button }));
+    let Component::Section(section) = section else { panic!() };
+    let section: SectionComponent = section;
+    assert!(matches!(section.accessory.as_deref(), Some(Component::Button(button)) if !button.disabled));
+    assert!(matches!(&section.children[..], [Component::TextDisplay(text)] if text.content == "hi"));
+
+    let thumbnail = parsed(json!({ "type": 11, "media": media, "description": "alt", "spoiler": true }));
+    let Component::Thumbnail(thumbnail) = thumbnail else { panic!() };
+    let thumbnail: ThumbnailComponent = thumbnail;
+    assert_eq!((thumbnail.description.as_deref(), thumbnail.spoiler), (Some("alt"), true));
+    let item: &UnfurledMediaItem = &thumbnail.media;
+    assert_eq!(
+        (item.url.as_str(), item.proxy_url.as_deref()),
+        ("https://x/a.png", Some("https://proxy/a.png"))
+    );
+    assert_eq!((item.height, item.width, item.attachment_id), (Some(10), Some(20), Some(77)));
+    assert_eq!((item.content_type.as_deref(), item.placeholder.as_deref()), (Some("image/png"), Some("abc")));
+    assert_eq!(item.loading_state, Some(MediaItemLoadingState::Loaded));
+    assert!(item.flags().animated);
+
+    let gallery =
+        parsed(json!({ "type": 12, "items": [{ "media": media, "description": "d", "spoiler": false }] }));
+    let Component::MediaGallery(gallery) = gallery else { panic!() };
+    let gallery: MediaGalleryComponent = gallery;
+    assert_eq!((gallery.items.len(), gallery.items[0].description.as_deref()), (1, Some("d")));
+
+    let file = parsed(json!({ "type": 13, "file": media, "spoiler": true, "name": "a.png", "size": 99 }));
+    let Component::File(file) = file else { panic!() };
+    let file: FileComponent = file;
+    assert_eq!((file.name.as_deref(), file.size, file.spoiler), (Some("a.png"), Some(99), true));
+    assert_eq!(file.media.width, Some(20));
+
+    let Component::Separator(line) = parsed(json!({ "type": 14, "divider": false, "spacing": 2 })) else {
+        panic!()
+    };
+    let line: SeparatorComponent = line;
+    assert_eq!((line.visible, line.spacing), (false, SeparatorSpacing::Large));
+
+    let container = parsed(json!({ "type": 17, "accent_color": 255, "spoiler": true, "components": [text] }));
+    let Component::Container(container) = container else { panic!() };
+    assert_eq!(container.accent_colour, Some(discord::Colour::new(255)));
+    assert_eq!((container.accent_color(), container.children.len()), (container.accent_colour, 1));
+
+    let upload = json!({ "type": 19, "custom_id": "f", "min_values": 1, "max_values": 3, "required": false });
+    let label =
+        parsed(json!({ "type": 18, "label": "Files", "description": "Up to 3", "component": upload }));
+    let Component::Label(label) = label else { panic!() };
+    let label: LabelComponent = label;
+    assert_eq!((label.label.as_str(), label.description.as_deref()), ("Files", Some("Up to 3")));
+    let Some(Component::FileUpload(upload)) = label.component.as_deref() else { panic!() };
+    let upload: &FileUploadComponent = upload;
+    assert_eq!((upload.custom_id.as_str(), upload.required), ("f", false));
+    assert_eq!((upload.min_values, upload.max_values), (Some(1), Some(3)));
+
+    let Component::RadioGroup(radio) = parsed(json!({ "type": 21, "custom_id": "r", "options": [option] }))
+    else {
+        panic!()
+    };
+    let radio: RadioGroupComponent = radio;
+    assert_eq!((radio.custom_id.as_str(), radio.required, radio.options[0].value.as_str()), ("r", true, "1"));
+
+    let group =
+        parsed(json!({ "type": 22, "custom_id": "g", "min_values": 1, "max_values": 2, "required": false,
+        "options": [option] }));
+    let Component::CheckboxGroup(group) = group else { panic!() };
+    let group: CheckboxGroupComponent = group;
+    assert_eq!((group.custom_id.as_str(), group.required), ("g", false));
+    assert_eq!((group.min_values, group.max_values, group.options[0].default), (Some(1), Some(2), true));
+
+    let Component::Checkbox(checkbox) = parsed(json!({ "type": 23, "custom_id": "x", "default": true }))
+    else {
+        panic!()
+    };
+    let checkbox: CheckboxComponent = checkbox;
+    assert_eq!((checkbox.custom_id.as_str(), checkbox.default), ("x", true));
+
+    let Component::TextInput(input) =
+        parsed(json!({ "type": 4, "custom_id": "t", "label": "Name", "style": 2,
+        "min_length": 1, "max_length": 9, "value": "v" }))
+    else {
+        panic!()
+    };
+    assert_eq!(
+        (input.style, input.min_length, input.max_length),
+        (discord::TextStyle::Paragraph, Some(1), Some(9))
+    );
+    assert_eq!((input.default(), input.required), (Some("v"), true));
 }
