@@ -174,6 +174,8 @@ errors! {
             minimum: Option<String>,
             /// The largest allowed value.
             maximum: Option<String>,
+            /// Whether `value` is text, whose length is limited.
+            is_text: bool,
         },
     }
 }
@@ -410,14 +412,19 @@ impl fmt::Display for BadArgument {
             Self::BadTimestampArgument { argument } => {
                 write!(f, "{argument} is not a recognised datetime or timestamp option")
             }
-            Self::RangeError { value, minimum, maximum } => {
+            Self::RangeError { value, minimum, maximum, is_text } => {
                 let label = match (minimum, maximum) {
                     (None, None) => "no bounds".to_owned(),
                     (Some(min), None) => format!("no less than {min}"),
                     (None, Some(max)) => format!("no more than {max}"),
                     (Some(min), Some(max)) => format!("between {min} and {max}"),
                 };
-                write!(f, "value must be {label} but received {value}")
+                if !is_text {
+                    return write!(f, "value must be {label} but received {value}");
+                }
+                let count = value.chars().count();
+                let s = if count == 1 { "" } else { "s" };
+                write!(f, "value must be {label} characters but received {count} character{s}")
             }
         }
     }
@@ -425,8 +432,13 @@ impl fmt::Display for BadArgument {
 
 impl fmt::Display for CheckFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let roles =
-            |roles: &[RoleRef]| human_join(&roles.iter().map(ToString::to_string).collect::<Vec<_>>(), "or");
+        let roles = |roles: &[RoleRef]| {
+            let quoted = roles.iter().map(|role| match role {
+                RoleRef::Id(id) => format!("'{id}'"),
+                name => name.to_string(),
+            });
+            human_join(&quoted.collect::<Vec<_>>(), "or")
+        };
         match self {
             Self::Message(m) | Self::NotOwner(m) => f.write_str(m),
             Self::CheckAnyFailure { .. } => f.write_str("You do not have permission to run this command."),
@@ -516,6 +528,55 @@ impl fmt::Display for CommandRegistrationError {
 }
 impl std::error::Error for CommandRegistrationError {}
 
+errors! {
+    /// Why an extension could not be loaded, unloaded or reloaded.
+    ExtensionError {
+        /// The extension is loaded already.
+        ExtensionAlreadyLoaded {
+            /// The name of the extension.
+            name: String,
+        },
+        /// The extension is not loaded.
+        ExtensionNotLoaded {
+            /// The name of the extension.
+            name: String,
+        },
+        /// The module has no function with `#[commands::setup]`.
+        NoEntryPointError {
+            /// The name of the extension.
+            name: String,
+        },
+        /// The `setup` function failed.
+        ExtensionFailed {
+            /// The name of the extension.
+            name: String,
+            /// What it failed with.
+            original: Arc<Error>,
+        },
+        /// No module of this program has this name and a function with `#[commands::setup]`.
+        ExtensionNotFound {
+            /// The name of the extension.
+            name: String,
+        },
+    }
+}
+impl fmt::Display for ExtensionError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ExtensionAlreadyLoaded { name } => write!(f, "Extension '{name}' is already loaded."),
+            Self::ExtensionNotLoaded { name } => write!(f, "Extension '{name}' has not been loaded."),
+            Self::NoEntryPointError { name } => write!(f, "Extension '{name}' has no 'setup' function."),
+            Self::ExtensionFailed { name, original } => {
+                write!(f, "Extension '{name}' raised an error: {original}")
+            }
+            Self::ExtensionNotFound { name } => {
+                write!(f, "Extension '{name}' could not be loaded or found.")
+            }
+        }
+    }
+}
+impl std::error::Error for ExtensionError {}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -529,11 +590,12 @@ mod tests {
             "You are missing Manage Server and Ban Members permission(s) to run this command."
         );
         let roles = CheckFailure::MissingAnyRole { missing_roles: vec!["A".into(), 5.into(), "B".into()] };
-        assert_eq!(roles.to_string(), "You are missing at least one of the required roles: 'A', 5, or 'B'");
+        assert_eq!(roles.to_string(), "You are missing at least one of the required roles: 'A', '5', or 'B'");
         let range = BadArgument::RangeError {
             value: "9".into(),
             minimum: Some("1".into()),
             maximum: Some("5".into()),
+            is_text: false,
         };
         assert_eq!(range.to_string(), "value must be between 1 and 5 but received 9");
         let busy = CommandError::MaxConcurrencyReached { number: 1, per: BucketType::User };

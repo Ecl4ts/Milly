@@ -154,6 +154,7 @@ pub use widget::*;
 
 #[doc(hidden)]
 pub mod __private {
+    pub use crate::ext::commands::cog::CogDefinition;
     pub use crate::ext::commands::converter::CommandParameter;
     pub use crate::ext::commands::core::Arguments;
     pub use crate::registry::*;

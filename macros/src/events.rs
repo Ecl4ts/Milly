@@ -6,7 +6,8 @@ use syn::spanned::Spanned;
 use syn::{Error, Ident, ItemFn, Result};
 
 use crate::args::Args;
-use crate::func::{Param, prepare, register, type_name};
+use crate::command::Callee;
+use crate::func::{Function, Param, prepare, register, type_name};
 
 /// Every event with the names discord.py documents for its arguments.
 const EVENTS: &[(&str, &[&str])] = &[
@@ -159,7 +160,12 @@ fn is_client_type(param: &Param) -> bool {
 
 /// Works out the call `function(...)`, matching parameters to arguments by name, then by position.
 /// Returns the arguments of the call.
-pub fn match_params(params: &[Param], names: &[&str], event: &str, first: usize) -> Result<Vec<TokenStream>> {
+pub fn match_params(
+    params: &[Param],
+    names: &[&str],
+    function: &str,
+    first: usize,
+) -> Result<Vec<TokenStream>> {
     let mut used = vec![false; names.len()];
     let position = |param: &Param| names.iter().position(|name| param.name.trim_start_matches('_') == *name);
     for param in params.iter().skip(first).filter(|p| !is_client_type(p)) {
@@ -186,7 +192,7 @@ pub fn match_params(params: &[Param], names: &[&str], event: &str, first: usize)
                 [] => "takes no arguments besides `Bot` or `Client`".to_owned(),
                 names => format!("only has `{}`, besides `Bot` or `Client`", names.join("`, `")),
             };
-            return Err(Error::new(param.span, format!("`on_{event}` {takes}")));
+            return Err(Error::new(param.span, format!("`{function}` {takes}")));
         };
         let arg = format_ident!("__arg{index}", span = ty.span());
         out.push(quote_spanned!(ty.span()=> #arg.clone()));
@@ -203,21 +209,21 @@ fn pattern(count: usize) -> TokenStream {
     }
 }
 
-/// The handler as an expression of type `events::Handler`, for a path to the function.
-pub fn handler(
-    function: &TokenStream,
-    marker: &TokenStream,
-    call: &[TokenStream],
-    count: usize,
-) -> TokenStream {
+/// The handler as an expression of type `events::Handler`.
+pub fn handler(callee: Callee<'_>, marker: &TokenStream, call: &[TokenStream], count: usize) -> TokenStream {
     let pattern = pattern(count);
+    let call = callee.call(call);
+    let capture = callee.capture();
     quote! {
-        ::discord::__private::event_handler::<#marker, _>(|__client, __args| async move {
-            #[allow(unused_variables)]
-            let #pattern = __args;
-            #[allow(clippy::clone_on_copy)]
-            let __result = #function(#(#call),*).await;
-            ::discord::__private::IntoHandlerResult::into_handler_result(__result)
+        ::discord::__private::event_handler::<#marker, _>(move |__client, __args| {
+            #capture
+            async move {
+                #[allow(unused_variables)]
+                let #pattern = __args;
+                #[allow(clippy::clone_on_copy)]
+                let __result = #call.await;
+                ::discord::__private::IntoHandlerResult::into_handler_result(__result)
+            }
         })
     }
 }
@@ -240,20 +246,20 @@ pub fn event(args: TokenStream, item: ItemFn, target: &str) -> Result<TokenStrea
     args.finish(&[], "event")?;
     let function = prepare(item, "an event handler")?;
     let ident = &function.ident;
-    let path = quote!(#ident);
+    let callee = Callee::Function(ident);
     if ident == "setup_hook" {
         let call = match_params(&function.params, &[], "setup_hook", 0)?;
-        let handler = handler(&path, &quote!(::discord::events::Connect), &call, 0);
+        let handler = handler(callee, &quote!(::discord::events::Connect), &call, 0);
         return Ok(register(&function, target, &quote!(SetupHook(|| #handler))));
     }
     if ident == "before_identify_hook" {
         let names = ["shard_id", "initial"];
         let call = match_params(&function.params, &names, "before_identify_hook", 0)?;
-        let handler = handler(&path, &quote!(::discord::events::BeforeIdentifyHook), &call, 2);
+        let handler = handler(callee, &quote!(::discord::events::BeforeIdentifyHook), &call, 2);
         return Ok(register(&function, target, &quote!(BeforeIdentifyHook(|| #handler))));
     }
     if ident == "on_error" {
-        let call = match_params(&function.params, &["event", "error"], "error", 0)?;
+        let call = match_params(&function.params, &["event", "error"], "on_error", 0)?;
         let call = call.into_iter().map(|arg| {
             // The error cannot be cloned, but there is only one handler for it.
             let text = arg.to_string();
@@ -268,28 +274,37 @@ pub fn event(args: TokenStream, item: ItemFn, target: &str) -> Result<TokenStrea
         let item = quote!(OnError(|| ::std::sync::Arc::new(|__client, __event, __error| {
             let __client = __client.clone();
             ::std::boxed::Box::pin(async move {
-                ::discord::__private::IntoHandlerResult::into_handler_result(#path(#(#call),*).await)
+                ::discord::__private::IntoHandlerResult::into_handler_result(#ident(#(#call),*).await)
             })
         })));
         return Ok(register(&function, target, &item));
     }
     let (marker, names, name) = lookup(ident)?;
-    let call = match_params(&function.params, names, &name, 0)?;
-    let handler = handler(&path, &marker, &call, names.len());
+    let call = match_params(&function.params, names, &format!("on_{name}"), 0)?;
+    let handler = handler(callee, &marker, &call, names.len());
     Ok(register(&function, target, &quote!(Event(#name, || #handler))))
 }
 
 pub fn listen(args: TokenStream, item: ItemFn, target: &str) -> Result<TokenStream> {
     let args = Args::parse(args)?;
-    args.finish(&["name"], "listen")?;
     let function = prepare(item, "a listener")?;
-    let ident = &function.ident;
+    let (name, handler) = listener(&args, "listen", &function, Callee::Function(&function.ident))?;
+    Ok(register(&function, target, &quote!(Listener(#name, || #handler))))
+}
+
+/// The name of the event and the handler of a function that listens for it.
+pub fn listener(
+    args: &Args,
+    attribute: &str,
+    function: &Function,
+    callee: Callee<'_>,
+) -> Result<(String, TokenStream)> {
+    args.finish(&["name"], attribute)?;
     let event = match args.string_or_positional("name")? {
         Some(name) => Ident::new(&name.value(), name.span()),
-        None => ident.clone(),
+        None => function.ident.clone(),
     };
     let (marker, names, name) = lookup(&event)?;
-    let call = match_params(&function.params, names, &name, 0)?;
-    let handler = handler(&quote!(#ident), &marker, &call, names.len());
-    Ok(register(&function, target, &quote!(Listener(#name, || #handler))))
+    let call = match_params(&function.params, names, &format!("on_{name}"), 0)?;
+    Ok((name, handler(callee, &marker, &call, names.len())))
 }

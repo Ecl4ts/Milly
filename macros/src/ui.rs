@@ -4,11 +4,12 @@ use proc_macro2::{Ident, TokenStream};
 use quote::{format_ident, quote, quote_spanned};
 use syn::spanned::Spanned;
 use syn::{
-    Attribute, Error, Expr, FnArg, ImplItem, ImplItemFn, ItemImpl, Lit, Meta, ReceiverKind, Result,
-    ReturnType, Type, parse_quote,
+    Attribute, Error, Expr, FnArg, ImplItem, ImplItemFn, ItemImpl, Lit, ReceiverKind, Result, ReturnType,
+    Type, parse_quote,
 };
 
 use crate::args::Args;
+use crate::command::attribute_args;
 use crate::func::{add_result, type_name};
 
 /// Functions in the block that are hooks and not callbacks.
@@ -23,14 +24,6 @@ fn item_attribute(
 ) -> Option<&'static (&'static str, &'static str, &'static [&'static str])> {
     let name = attr.path().segments.last()?.ident.to_string();
     ITEMS.iter().find(|(item, ..)| *item == name)
-}
-
-fn attribute_args(attr: &Attribute) -> Result<Args> {
-    match &attr.meta {
-        Meta::Path(_) => Args::parse(TokenStream::new()),
-        Meta::List(list) => Args::parse(list.tokens.clone()),
-        Meta::NameValue(other) => Err(Error::new(other.span(), "expected `(...)`")),
-    }
 }
 
 /// `timeout = 60`, `timeout = 1.5` or `timeout = None`.
@@ -75,7 +68,8 @@ fn item(function: &ImplItemFn, attr: &Attribute, self_ty: &Type) -> Result<Token
     let Some((name, item_type, allowed)) = item_attribute(attr) else {
         return Err(Error::new(attr.span(), "unknown item"));
     };
-    let args = attribute_args(attr)?;
+    let mut args = attribute_args(attr)?;
+    args.name_flags(&["disabled"]);
     args.finish(allowed, name)?;
     let what = "a callback";
     check_async(function, what)?;
@@ -84,10 +78,6 @@ fn item(function: &ImplItemFn, attr: &Attribute, self_ty: &Type) -> Result<Token
     let item_type = Ident::new(item_type, attr.path().span());
     let mut build = quote!(::discord::ui::#item_type::new());
     for (key, value) in &args.named {
-        let value = match value {
-            Some(value) => quote!(#value),
-            None => quote!(true),
-        };
         build.extend(quote_spanned!(key.span()=> .#key(#value)));
     }
 

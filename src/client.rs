@@ -10,7 +10,9 @@ use crate::abc::Snowflake;
 use crate::backoff::ExponentialBackoff;
 use crate::channel::{Channel, DMChannel, GuildChannel, PartialMessageable};
 use crate::errors::{ConnectionClosed, Error, PrivilegedIntentsRequired, Result};
+use crate::events::FromClient as _;
 use crate::events::{self, Event, guarded};
+use crate::ext::commands::Bot;
 use crate::flags::Intents;
 use crate::gateway::{self, Exit, Session, Shard};
 use crate::member::Member;
@@ -627,6 +629,9 @@ impl Client {
 
     /// Closes the connection to Discord.
     pub async fn close(&self) {
+        if let Ok(bot) = Bot::from_client(self) {
+            bot.unload_everything().await;
+        }
         self.state.closed.send_replace(true);
         self.state.ready.send_replace(false);
     }
@@ -742,8 +747,8 @@ builder! {
 
 impl Start {
     async fn run(self) -> Result<()> {
-        if let Some(error) = self.client.state.bot.get().and_then(|bot| bot.startup_error.lock().take()) {
-            return Err(error);
+        if let Ok(bot) = Bot::from_client(&self.client) {
+            bot.before_start()?;
         }
         self.client.login(self.token).await?;
         self.client.connect().reconnect(self.reconnect.unwrap_or(true)).await

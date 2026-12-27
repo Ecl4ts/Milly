@@ -7,10 +7,10 @@ use std::any::TypeId;
 use std::sync::Arc;
 
 use crate::client::Client;
-use crate::errors::Result;
+use crate::errors::{Error, Result};
 use crate::events::{ErrorHandler, Handler};
-use crate::ext::commands::Bot;
-use crate::ext::commands::core::{Command, CommandErrorHandler};
+use crate::ext::commands::core::{Command, CommandErrorHandler, GroupMixin, Hook};
+use crate::ext::commands::{Bot, Check};
 
 /// Which module the attribute was called through: `#[bot::event]` or `#[client::event]`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,10 +35,20 @@ pub enum Item {
     SetupHook(fn() -> Handler),
     /// `before_identify_hook`.
     BeforeIdentifyHook(fn() -> Handler),
-    /// A command.
-    Command(fn() -> Command),
+    /// A command, and the function of the group it belongs to.
+    Command(fn() -> Result<Command>, Option<fn() -> TypeId>),
     /// The error handler of a command, which is identified by its function.
     CommandError(fn() -> TypeId, fn() -> CommandErrorHandler),
+    /// A check for every command of the bot. The flag is `call_once`.
+    Check(fn() -> Check, bool),
+    /// Something to run before a command, or before every command.
+    BeforeInvoke(Option<fn() -> TypeId>, fn() -> Hook),
+    /// Something to run after a command, or after every command.
+    AfterInvoke(Option<fn() -> TypeId>, fn() -> Hook),
+    /// The `setup` function of an extension, with the path of its module.
+    Setup(&'static str, fn() -> Handler),
+    /// The `teardown` function of an extension, with the path of its module.
+    Teardown(&'static str, fn() -> Handler),
 }
 
 /// One use of an attribute.
@@ -58,26 +68,74 @@ pub fn type_id_of<F: 'static>(_: &F) -> TypeId {
     TypeId::of::<F>()
 }
 
-fn error_handler_for(function: TypeId) -> Option<CommandErrorHandler> {
+/// Builds the command that belongs to a function, with everything that other attributes add to it.
+pub(crate) fn command_for(function: TypeId) -> Option<Result<Command>> {
     inventory::iter::<Registration>().find_map(|r| match &r.item {
-        Item::CommandError(command, handler) if command() == function => Some(handler()),
+        Item::Command(build, _) if (r.function)() == function => Some(finish(build())),
         _ => None,
     })
 }
 
-/// Builds the command that belongs to a function.
-pub(crate) fn command_for(function: TypeId) -> Option<Command> {
-    inventory::iter::<Registration>().find_map(|r| match &r.item {
-        Item::Command(build) if (r.function)() == function => Some(finish(build())),
-        _ => None,
-    })
-}
-
-fn finish(command: Command) -> Command {
-    if let Some(handler) = command.function().and_then(error_handler_for) {
-        command.set_error_handler(handler);
+fn finish(command: Result<Command>) -> Result<Command> {
+    let command = command?;
+    let Some(function) = command.function() else { return Ok(command) };
+    for registration in inventory::iter::<Registration>() {
+        match &registration.item {
+            Item::CommandError(command_, handler) if command_() == function => {
+                command.set_error_handler(handler());
+            }
+            Item::BeforeInvoke(Some(command_), hook) if command_() == function => {
+                command.set_before_invoke(hook());
+            }
+            Item::AfterInvoke(Some(command_), hook) if command_() == function => {
+                command.set_after_invoke(hook());
+            }
+            Item::Command(build, Some(parent)) if parent() == function => {
+                add_child(&command, finish(build())?)?;
+            }
+            _ => {}
+        }
     }
-    command
+    Ok(command)
+}
+
+/// Puts a command that was made with `parent = ...` into its group.
+pub fn add_child(parent: &Command, child: Command) -> Result<()> {
+    let Some(group) = parent.as_group() else {
+        let name = child.name();
+        return Err(Error::type_(format!("command {name} has the parent {parent}, which is not a group")));
+    };
+    group.add_command(child)
+}
+
+/// The functions of an extension.
+pub(crate) struct Extension {
+    pub(crate) module: &'static str,
+    pub(crate) setup: Option<Handler>,
+    pub(crate) teardown: Option<Handler>,
+}
+
+/// Finds an extension by the path of its module inside its crate, with dots. An extension in the root of a
+/// crate has the name of the crate.
+pub(crate) fn extension(name: &str) -> Option<Extension> {
+    let mut found: Option<Extension> = None;
+    for registration in inventory::iter::<Registration>() {
+        let (module, setup, teardown) = match &registration.item {
+            Item::Setup(module, handler) => (*module, Some(handler()), None),
+            Item::Teardown(module, handler) => (*module, None, Some(handler())),
+            _ => continue,
+        };
+        let path = module.replace("::", ".");
+        if path != name && path.split_once('.').is_none_or(|(_, inside)| inside != name) {
+            continue;
+        }
+        let extension = found.get_or_insert(Extension { module, setup: None, teardown: None });
+        if extension.module == module {
+            extension.setup = extension.setup.take().or(setup);
+            extension.teardown = extension.teardown.take().or(teardown);
+        }
+    }
+    found
 }
 
 fn register_events(client: &Client, target: Target) {
@@ -91,7 +149,7 @@ fn register_events(client: &Client, target: Target) {
             Item::BeforeIdentifyHook(handler) => {
                 *client.state.before_identify_hook.write() = Some(handler());
             }
-            Item::Command(_) | Item::CommandError(..) => {}
+            _ => {}
         }
     }
 }
@@ -103,10 +161,16 @@ pub(crate) fn register_client(client: &Client) {
 pub(crate) fn register_all(bot: &Bot) {
     register_events(bot, Target::Bot);
     for registration in inventory::iter::<Registration>().filter(|r| r.target == Target::Bot) {
-        if let Item::Command(build) = &registration.item
-            && let Err(error) = bot.add_command(finish(build()))
-        {
-            bot.fail_startup(error);
+        match &registration.item {
+            Item::Command(build, None) => {
+                if let Err(error) = finish(build()).and_then(|command| bot.add_command(command)) {
+                    bot.fail_startup(error);
+                }
+            }
+            Item::Check(check, call_once) => bot.add_check(check(), *call_once),
+            Item::BeforeInvoke(None, hook) => *bot.inner.before_invoke.write() = Some(hook()),
+            Item::AfterInvoke(None, hook) => *bot.inner.after_invoke.write() = Some(hook()),
+            _ => {}
         }
     }
 }
@@ -152,7 +216,9 @@ impl<T, E: Into<crate::Error>> IntoHandlerResult for std::result::Result<T, E> {
 }
 
 /// Wraps an event handler. `call` receives the client and the event's arguments.
-pub fn event_handler<E: crate::events::Event, Fut>(call: fn(Client, E::Args) -> Fut) -> Handler
+pub fn event_handler<E: crate::events::Event, Fut>(
+    call: impl Fn(Client, E::Args) -> Fut + Send + Sync + 'static,
+) -> Handler
 where
     Fut: Future<Output = Result<()>> + Send + 'static,
 {

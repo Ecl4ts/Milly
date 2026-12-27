@@ -20,7 +20,17 @@ macro_rules! named_colours {
         impl Colour { $($(
             #[doc = concat!($doc, ", `", stringify!($value), "`.")]
             pub const fn $name() -> Self { Self::new($value) }
-        )+)* }
+        )+)*
+            /// The constructor without arguments that has this name, for the converter.
+            pub(crate) fn from_name(name: &str) -> Option<Self> {
+                match name {
+                    $($( stringify!($name) => Some(Self::$name()), )+)*
+                    "random" => Some(Self::random()),
+                    "default" => Some(Self::default()),
+                    _ => None,
+                }
+            }
+        }
     };
 }
 

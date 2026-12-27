@@ -104,7 +104,10 @@ async fn a_bot_answers_commands() {
     gateway.event("MESSAGE_CREATE", data::message(5, "!ping 2")).await;
     assert_eq!(mock.expect("POST", sent).await.json()["content"], "Hi <@2000> x2");
 
-    assert_eq!(bot.get_command("ping").unwrap().help(), Some("Replies with pong.\n\nMore details."));
+    assert_eq!(
+        bot.get_command("ping").unwrap().help().as_deref(),
+        Some("Replies with pong.\n\nMore details.")
+    );
     assert!(READY.load(Ordering::SeqCst) >= 1);
     bot.close().await;
     assert_eq!(gateway.wait_closed().await, Some(1000));

@@ -375,6 +375,10 @@ user_methods!(ClientUser);
 account_methods!(ClientUser);
 
 impl ClientUser {
+    pub(crate) fn to_user(&self) -> User {
+        User::new(&self.state, Arc::new(self.data.user.clone()))
+    }
+
     /// The guilds that the bot is in.
     pub fn mutual_guilds(&self) -> Vec<Guild> {
         self.state.guilds()

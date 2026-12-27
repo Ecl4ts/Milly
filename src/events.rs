@@ -285,8 +285,8 @@ impl Dispatcher {
         self.events.write().insert(name, handler);
     }
 
-    pub(crate) fn has_event(&self, name: &str) -> bool {
-        self.events.read().contains_key(name)
+    pub(crate) fn has_listeners(&self, name: &str) -> bool {
+        self.listeners.read().contains_key(name)
     }
 
     pub(crate) fn set_on_error(&self, handler: ErrorHandler) {
@@ -299,7 +299,6 @@ impl Dispatcher {
         id
     }
 
-    #[expect(dead_code, reason = "cogs remove listeners")]
     pub(crate) fn remove_listener(&self, id: ListenerId) {
         self.listeners.write().retain(|_, list| {
             list.retain(|(other, _)| *other != id);

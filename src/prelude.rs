@@ -3,7 +3,7 @@
 pub use crate::abc::{self, GuildChannel as _, Messageable, PrivateChannel as _, Snowflake};
 pub use crate::app_commands;
 pub use crate::events;
-pub use crate::ext::commands::{self, Bot, BucketType, CommandError, Context};
+pub use crate::ext::commands::{self, Bot, BucketType, CommandError, Context, GroupMixin};
 pub use crate::ui::{Button, View, ViewState};
 pub use crate::{
     ButtonStyle, Channel, Client, Color, Colour, Embed, File, Guild, Intents, Interaction, Member,
@@ -15,7 +15,9 @@ pub use crate::{ui, utils};
 /// The attributes of discord.py's `@bot.…` decorators.
 pub mod bot {
     pub use discordpy_rs_macros::{
-        bot_command as command, bot_error as error, bot_event as event, bot_listen as listen,
+        bot_after_invoke as after_invoke, bot_before_invoke as before_invoke, bot_check as check,
+        bot_check_once as check_once, bot_command as command, bot_error as error, bot_event as event,
+        bot_group as group, bot_listen as listen,
     };
 }
 

@@ -6,6 +6,8 @@ use std::fmt;
 
 use serde_json::Value;
 
+use crate::ext::commands::{ArgumentParsingError, BadArgument, CheckFailure, CommandError};
+
 /// The result type used throughout the library, and what decorated functions return by default.
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
@@ -50,7 +52,7 @@ pub enum Error {
     /// The application ID is needed but not known yet.
     MissingApplicationID,
     /// An error from the command framework.
-    CommandError(Box<crate::ext::commands::CommandError>),
+    CommandError(Box<CommandError>),
     /// An error from application commands.
     AppCommandError(Box<crate::app_commands::AppCommandError>),
     /// Python's `TimeoutError`: waiting took too long.
@@ -66,7 +68,7 @@ pub enum Error {
 impl Error {
     /// Creates an error from a message, like `raise RuntimeError(message)`.
     pub fn msg(message: impl fmt::Display) -> Self {
-        Self::Other(message.to_string().into())
+        Self::Other(Box::new(Message(message.to_string())))
     }
 
     pub(crate) fn client(message: impl Into<String>) -> Self {
@@ -193,7 +195,10 @@ impl<E: StdError + Send + Sync + 'static> From<E> for Error {
             RateLimited => Error::RateLimited,
             ConnectionClosed => Error::ConnectionClosed,
             PrivilegedIntentsRequired => Error::PrivilegedIntentsRequired,
-            crate::ext::commands::CommandError => |e| Error::CommandError(Box::new(e)),
+            CommandError => |e| Error::CommandError(Box::new(e)),
+            BadArgument => |e| Error::CommandError(Box::new(CommandError::from(e))),
+            CheckFailure => |e| Error::CommandError(Box::new(CommandError::from(e))),
+            ArgumentParsingError => |e| Error::CommandError(Box::new(CommandError::from(e))),
             crate::app_commands::AppCommandError => |e| Error::AppCommandError(Box::new(e)),
             tokio::time::error::Elapsed => |_| Error::TimeoutError,
         }
@@ -204,8 +209,13 @@ impl<E: StdError + Send + Sync + 'static> From<E> for Error {
     }
 }
 
-#[derive(Debug)]
 struct Message(String);
+/// The bare text, since a message shown to people has no class name to put before it.
+impl fmt::Debug for Message {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
 impl fmt::Display for Message {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)

@@ -662,7 +662,7 @@ fn member_or_user(
     }
 }
 
-fn channel_name(channel: &crate::Channel) -> Option<String> {
+pub(crate) fn channel_name(channel: &crate::Channel) -> Option<String> {
     match channel {
         crate::Channel::Thread(thread) => Some(thread.name.clone()),
         channel => GuildChannel::try_from(channel.clone()).ok().map(|channel| channel.name.clone()),

@@ -1,13 +1,16 @@
-//! Commands.
+//! Commands and groups of commands.
 
 use std::any::TypeId;
-use std::collections::VecDeque;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
-use std::sync::Arc;
+use std::ops::Deref;
+use std::sync::{Arc, OnceLock, Weak};
 
-use super::context::Context;
-use super::errors::CommandError;
-use super::parameters::{AnyArg, Parameter};
+use super::checks::{Check, IntoCheck};
+use super::cog::{AnyCog, WeakCog};
+use super::cooldowns::{ConcurrencySlot, CooldownMapping, MaxConcurrency};
+use super::parameters::{AnyArg, Parameter, ParameterKind};
+use super::{CheckFailure, CommandError, CommandRegistrationError, Context};
 use crate::errors::{Error, Result};
 use crate::events::guarded;
 use crate::internal::{BoxFuture, RwLock};
@@ -15,77 +18,183 @@ use crate::internal::{BoxFuture, RwLock};
 pub(crate) type Callback = Arc<dyn Fn(Context, Arguments) -> BoxFuture<'static, Result<()>> + Send + Sync>;
 pub(crate) type CommandErrorHandler =
     Arc<dyn Fn(Context, CommandError) -> BoxFuture<'static, Result<()>> + Send + Sync>;
+/// Something that runs before or after a command.
+pub(crate) type Hook = Arc<dyn Fn(Context) -> BoxFuture<'static, Result<()>> + Send + Sync>;
 
-/// The converted arguments, handed to the function in order. Used by generated code.
+/// The converted arguments of a command.
 #[doc(hidden)]
-pub struct Arguments(pub(crate) VecDeque<AnyArg>);
+#[derive(Default)]
+pub struct Arguments(pub(crate) VecDeque<(&'static str, AnyArg)>);
 
 impl Arguments {
-    /// Takes the next argument, in the order of the parameters.
+    /// Takes the next argument.
     pub fn take<T: 'static>(&mut self) -> Result<T> {
-        let value = self.0.pop_front().ok_or_else(|| Error::type_("a command got too few arguments"))?;
-        let value =
-            value.downcast::<T>().map_err(|_| Error::type_("a command got an argument of the wrong type"))?;
-        Ok(*value)
+        let (name, value) =
+            self.0.pop_front().ok_or_else(|| Error::type_("a command got too few arguments"))?;
+        value
+            .downcast()
+            .map(|value| *value)
+            .map_err(|_| Error::type_(format!("the argument \"{name}\" of a command has the wrong type")))
     }
 }
 
-struct Inner {
-    name: String,
-    help: Option<String>,
-    aliases: Vec<String>,
-    params: Vec<Parameter>,
-    callback: Callback,
-    /// Identifies the function the command was made from.
-    function: Option<TypeId>,
-    on_error: RwLock<Option<CommandErrorHandler>>,
+/// Arguments for [`Context::invoke`]: a tuple with one value for each parameter.
+pub trait IntoArguments {
+    #[doc(hidden)]
+    fn into_arguments(self) -> Vec<AnyArg>;
 }
 
-/// A command. Cloning it is cheap, and clones are the same command.
+macro_rules! into_arguments {
+    ($($t:ident)*) => {
+        impl<$($t: Send + Sync + 'static),*> IntoArguments for ($($t,)*) {
+            #[allow(non_snake_case)]
+            fn into_arguments(self) -> Vec<AnyArg> {
+                let ($($t,)*) = self;
+                vec![$(Box::new($t)),*]
+            }
+        }
+    };
+}
+into_arguments!();
+into_arguments!(A);
+into_arguments!(A B);
+into_arguments!(A B C);
+into_arguments!(A B C D);
+into_arguments!(A B C D E);
+into_arguments!(A B C D E F);
+into_arguments!(A B C D E F G);
+into_arguments!(A B C D E F G H);
+
+struct Inner {
+    params: Vec<Parameter>,
+    callback: Callback,
+    function: Option<TypeId>,
+    module: &'static str,
+    attrs: RwLock<Attrs>,
+    on_error: RwLock<Option<CommandErrorHandler>>,
+    before_invoke: RwLock<Option<Hook>>,
+    after_invoke: RwLock<Option<Hook>>,
+    checks: RwLock<Vec<Check>>,
+    buckets: RwLock<Option<CooldownMapping>>,
+    max_concurrency: RwLock<Option<MaxConcurrency>>,
+    parent: RwLock<Weak<Inner>>,
+    cog: RwLock<Option<WeakCog>>,
+    group: OnceLock<GroupData>,
+}
+
+struct GroupData {
+    table: CommandTable,
+    invoke_without_command: RwLock<bool>,
+}
+
+macro_rules! attributes {
+    ($( $(#[$m:meta])* $get:ident, $set:ident: $t:ty; )*) => {
+        #[derive(Clone, Default)]
+        struct Attrs { $($get: $t),* }
+
+        impl Command {
+            $(
+                $(#[$m])*
+                pub fn $get(&self) -> $t {
+                    self.0.attrs.read().$get.clone()
+                }
+
+                #[doc = concat!("Changes [`", stringify!($get), "`](Self::", stringify!($get), ").")]
+                pub fn $set(&self, value: impl Into<$t>) {
+                    self.0.attrs.write().$get = value.into();
+                }
+            )*
+        }
+    };
+}
+
+attributes! {
+    /// The name.
+    name, set_name: String;
+    /// Whether the command can be used. If not, using it fails with
+    /// [`CommandError::DisabledCommand`].
+    enabled, set_enabled: bool;
+    /// The long help text; the doc comment of the function unless given.
+    help, set_help: Option<String>;
+    /// The short help text.
+    brief, set_brief: Option<String>;
+    /// A replacement for the generated [`signature`](Command::signature) in the help.
+    usage, set_usage: Option<String>;
+    /// Whether a `#[rest]` parameter gets the text exactly as typed, including the whitespace
+    /// around it.
+    rest_is_raw, set_rest_is_raw: bool;
+    /// Other names of the command.
+    aliases, set_aliases: Vec<String>;
+    /// Data of your own. The library does not use it.
+    extras, set_extras: HashMap<String, serde_json::Value>;
+    /// A text the help command shows before everything else.
+    description, set_description: String;
+    /// Whether the help command leaves the command out.
+    hidden, set_hidden: bool;
+    /// Whether a `Vec` parameter needs at least one value.
+    require_var_positional, set_require_var_positional: bool;
+    /// Whether arguments beyond the last parameter are ignored. If not, they are a
+    /// [`CommandError::TooManyArguments`].
+    ignore_extra, set_ignore_extra: bool;
+    /// Whether the cooldown counts only after the arguments were converted.
+    cooldown_after_parsing, set_cooldown_after_parsing: bool;
+}
+
+/// A command that is used by sending a message with its name.
+///
+/// Usually made with `#[bot::command]`. The value is a cheap handle: changes through one copy are
+/// seen by all of them.
 #[derive(Clone)]
 pub struct Command(Arc<Inner>);
 
 impl Command {
-    /// Builds a command. This is what the `command` attribute generates.
+    /// Used by the macros.
     #[doc(hidden)]
     pub fn __new<Fut>(
         name: &str,
-        function: TypeId,
+        function: Option<TypeId>,
+        module: &'static str,
         callback: impl Fn(Context, Arguments) -> Fut + Send + Sync + 'static,
         params: Vec<Parameter>,
         help: Option<&str>,
-        aliases: &[&str],
     ) -> Self
     where
         Fut: Future<Output = Result<()>> + Send + 'static,
     {
         Self(Arc::new(Inner {
-            name: name.to_owned(),
-            help: help.map(str::to_owned),
-            aliases: aliases.iter().map(|a| (*a).to_owned()).collect(),
             params,
             callback: Arc::new(move |ctx, args| Box::pin(callback(ctx, args))),
-            function: Some(function),
-            on_error: RwLock::new(None),
+            function,
+            module,
+            attrs: RwLock::new(Attrs {
+                name: name.to_owned(),
+                enabled: true,
+                ignore_extra: true,
+                help: help.map(str::to_owned),
+                ..Attrs::default()
+            }),
+            on_error: RwLock::default(),
+            before_invoke: RwLock::default(),
+            after_invoke: RwLock::default(),
+            checks: RwLock::default(),
+            buckets: RwLock::default(),
+            max_concurrency: RwLock::default(),
+            parent: RwLock::default(),
+            cog: RwLock::default(),
+            group: OnceLock::new(),
         }))
     }
 
-    /// The name of the command.
-    pub fn name(&self) -> &str {
-        &self.0.name
+    /// Used by the macros: turns the command into a group.
+    #[doc(hidden)]
+    pub fn __group(&self, invoke_without_command: bool, case_insensitive: bool) {
+        let _ = self.0.group.set(GroupData {
+            table: CommandTable::new(case_insensitive),
+            invoke_without_command: RwLock::new(invoke_without_command),
+        });
     }
 
-    /// The long help text, taken from the doc comment.
-    pub fn help(&self) -> Option<&str> {
-        self.0.help.as_deref()
-    }
-
-    /// Other names for the command.
-    pub fn aliases(&self) -> &[String] {
-        &self.0.aliases
-    }
-
-    /// The parameters of the command.
+    /// The parameters without the context, in order.
     pub fn clean_params(&self) -> &[Parameter] {
         &self.0.params
     }
@@ -94,50 +203,482 @@ impl Command {
         self.0.function
     }
 
-    pub(crate) fn set_error_handler(&self, handler: CommandErrorHandler) {
+    /// The module the command was written in, such as `my_bot::cogs::music`.
+    pub fn module(&self) -> &'static str {
+        self.0.module
+    }
+
+    /// The command as a [`Group`], if it is one.
+    pub fn as_group(&self) -> Option<Group> {
+        self.0.group.get().map(|_| Group(self.clone()))
+    }
+
+    /// The group this command is in.
+    pub fn parent(&self) -> Option<Group> {
+        self.0.parent.read().upgrade().map(|inner| Group(Self(inner)))
+    }
+
+    /// The groups this command is in, starting with the closest.
+    pub fn parents(&self) -> Vec<Group> {
+        std::iter::successors(self.parent(), |group| group.parent()).collect()
+    }
+
+    /// The outermost group this command is in.
+    pub fn root_parent(&self) -> Option<Group> {
+        self.parents().pop()
+    }
+
+    /// The names of all groups this command is in. `one two` for the command `?one two three`.
+    pub fn full_parent_name(&self) -> String {
+        let names: Vec<_> = self.parents().iter().rev().map(|group| group.name()).collect();
+        names.join(" ")
+    }
+
+    /// The name together with the names of the groups it is in, such as `one two three`.
+    pub fn qualified_name(&self) -> String {
+        let parent = self.full_parent_name();
+        if parent.is_empty() { self.name() } else { format!("{parent} {}", self.name()) }
+    }
+
+    /// The cog this command belongs to.
+    pub fn cog(&self) -> Option<AnyCog> {
+        self.0.cog.read().as_ref().and_then(WeakCog::upgrade)
+    }
+
+    pub(crate) fn set_cog(&self, cog: &AnyCog) {
+        *self.0.cog.write() = Some(cog.downgrade());
+    }
+
+    /// The name of the cog this command belongs to.
+    pub fn cog_name(&self) -> Option<String> {
+        self.cog().map(|cog| cog.qualified_name())
+    }
+
+    /// The short help text: [`brief`](Self::brief), else the first line of [`help`](Self::help).
+    pub fn short_doc(&self) -> String {
+        let first_line = || self.help().and_then(|help| help.lines().next().map(str::to_owned));
+        self.brief().or_else(first_line).unwrap_or_default()
+    }
+
+    /// How to use the command, such as `<member> [reason=None]`, for help texts.
+    pub fn signature(&self) -> String {
+        if let Some(usage) = self.usage() {
+            return usage;
+        }
+        let require_var = self.require_var_positional();
+        let parts: Vec<_> = self.0.params.iter().map(|param| param.signature(require_var)).collect();
+        parts.join(" ")
+    }
+
+    /// A copy with the same settings and handlers. It is in no group or cog, and its cooldowns
+    /// start afresh. A copied group has the same subcommands.
+    pub fn copy(&self) -> Self {
+        let inner = &self.0;
+        let copy = Self(Arc::new(Inner {
+            params: inner.params.clone(),
+            callback: inner.callback.clone(),
+            function: inner.function,
+            module: inner.module,
+            attrs: RwLock::new(inner.attrs.read().clone()),
+            on_error: RwLock::new(inner.on_error.read().clone()),
+            before_invoke: RwLock::new(inner.before_invoke.read().clone()),
+            after_invoke: RwLock::new(inner.after_invoke.read().clone()),
+            checks: RwLock::new(inner.checks.read().clone()),
+            buckets: RwLock::new(inner.buckets.read().as_ref().map(CooldownMapping::copy)),
+            max_concurrency: RwLock::new(inner.max_concurrency.read().as_ref().map(MaxConcurrency::copy)),
+            parent: RwLock::default(),
+            cog: RwLock::default(),
+            group: OnceLock::new(),
+        }));
+        if let Some(group) = self.as_group() {
+            copy.__group(group.invoke_without_command(), group.command_table().is_case_insensitive());
+            for child in group.commands() {
+                // The names were unique in the original.
+                let _ = Group(copy.clone()).add_command(child.copy());
+            }
+        }
+        copy
+    }
+
+    // Handlers, hooks and checks.
+
+    /// Sets the function that is called when this command fails. The global
+    /// `on_command_error` runs as well, but the default one stays silent.
+    ///
+    /// `#[bot::error(command)]` does the same.
+    pub fn error<Fut>(&self, handler: impl Fn(Context, CommandError) -> Fut + Send + Sync + 'static)
+    where
+        Fut: Future<Output = Result<()>> + Send + 'static,
+    {
+        self.set_error_handler(Arc::new(move |ctx, error| Box::pin(handler(ctx, error))));
+    }
+
+    #[doc(hidden)]
+    pub fn set_error_handler(&self, handler: CommandErrorHandler) {
         *self.0.on_error.write() = Some(handler);
     }
 
-    async fn parse_arguments(&self, ctx: &Context) -> Result<Arguments, CommandError> {
-        let mut args = VecDeque::with_capacity(self.0.params.len());
-        for param in &self.0.params {
-            ctx.set_current_parameter(Some(param.clone()));
-            let empty = {
-                let mut view = ctx.view();
-                view.skip_ws();
-                view.eof()
-            };
-            let value = match param.get_default(ctx).filter(|_| empty) {
-                Some(default) => default,
-                None => param.transform(ctx).await?,
-            };
-            args.push_back(value);
-        }
-        ctx.set_current_parameter(None);
-        Ok(Arguments(args))
+    /// Whether the command has an error handler of its own.
+    pub fn has_error_handler(&self) -> bool {
+        self.0.on_error.read().is_some()
     }
 
-    pub(crate) async fn invoke(&self, ctx: &Context) -> Result<(), CommandError> {
-        let args = self.parse_arguments(ctx).await?;
-        guarded((self.0.callback)(ctx.clone(), args)).await.map_err(|error| {
+    /// Sets a function that runs right before the command, after its checks and with its arguments
+    /// converted.
+    pub fn before_invoke<Fut>(&self, hook: impl Fn(Context) -> Fut + Send + Sync + 'static)
+    where
+        Fut: Future<Output = Result<()>> + Send + 'static,
+    {
+        self.set_before_invoke(Arc::new(move |ctx| Box::pin(hook(ctx))));
+    }
+
+    #[doc(hidden)]
+    pub fn set_before_invoke(&self, hook: Hook) {
+        *self.0.before_invoke.write() = Some(hook);
+    }
+
+    /// Sets a function that runs after the command, also if it failed. It does not run if the
+    /// command could not start, for example because of a check.
+    pub fn after_invoke<Fut>(&self, hook: impl Fn(Context) -> Fut + Send + Sync + 'static)
+    where
+        Fut: Future<Output = Result<()>> + Send + 'static,
+    {
+        self.set_after_invoke(Arc::new(move |ctx| Box::pin(hook(ctx))));
+    }
+
+    #[doc(hidden)]
+    pub fn set_after_invoke(&self, hook: Hook) {
+        *self.0.after_invoke.write() = Some(hook);
+    }
+
+    /// The checks of this command.
+    pub fn checks(&self) -> Vec<Check> {
+        self.0.checks.read().clone()
+    }
+
+    /// Adds a check: a function of the [`Context`] that decides whether the command may run.
+    pub fn add_check<M>(&self, check: impl IntoCheck<M>) {
+        self.0.checks.write().push(check.into_check());
+    }
+
+    /// Removes a check that was added. Nothing happens if the command does not have it.
+    pub fn remove_check(&self, check: &Check) {
+        self.0.checks.write().retain(|other| other != check);
+    }
+
+    /// The cooldown, if the command has one that does not depend on the context.
+    pub fn cooldown(&self) -> Option<super::Cooldown> {
+        self.0.buckets.read().as_ref().and_then(CooldownMapping::cooldown)
+    }
+
+    /// Sets or removes the cooldown. `#[commands::cooldown(rate, per, type)]` does the same.
+    pub fn set_cooldown(&self, cooldown: impl Into<Option<CooldownMapping>>) {
+        *self.0.buckets.write() = cooldown.into();
+    }
+
+    /// Sets or removes the limit on simultaneous uses. `#[commands::max_concurrency(number, per)]`
+    /// does the same.
+    pub fn set_max_concurrency(&self, limit: impl Into<Option<MaxConcurrency>>) {
+        *self.0.max_concurrency.write() = limit.into();
+    }
+
+    fn buckets(&self) -> Option<CooldownMapping> {
+        self.0.buckets.read().clone()
+    }
+
+    /// Whether the command is on cooldown for this context.
+    pub fn is_on_cooldown(&self, ctx: &Context) -> bool {
+        let time = ctx.timestamp();
+        self.buckets()
+            .and_then(|buckets| buckets.get_bucket(ctx, time))
+            .is_some_and(|bucket| bucket.get_tokens(time) == 0)
+    }
+
+    /// Ends the cooldown for this context.
+    pub fn reset_cooldown(&self, ctx: &Context) {
+        if let Some(buckets) = self.buckets() {
+            buckets.reset(ctx);
+        }
+    }
+
+    /// How many seconds are left on the cooldown for this context; `0.0` if it is not on cooldown.
+    pub fn get_cooldown_retry_after(&self, ctx: &Context) -> f64 {
+        let time = ctx.timestamp();
+        self.buckets()
+            .and_then(|buckets| buckets.get_bucket(ctx, time))
+            .map_or(0.0, |bucket| bucket.get_retry_after(time))
+    }
+
+    // Running.
+
+    /// Reads and converts the arguments from the message.
+    pub(crate) async fn parse_arguments(&self, ctx: &Context) -> Result<(), CommandError> {
+        ctx.set_arguments(Arguments::default());
+        let mut args = Arguments::default();
+        for param in &self.0.params {
+            ctx.set_current_parameter(Some(param.clone()));
+            let eof = {
+                let mut view = ctx.view();
+                // A raw text keeps the whitespace in front of it.
+                if !(param.kind() == ParameterKind::KeywordOnly && self.rest_is_raw()) {
+                    view.skip_ws();
+                }
+                view.eof()
+            };
+            let missing = if param.type_().attachment { !ctx.has_attachments_left() } else { eof };
+            if missing && param.kind() == ParameterKind::VarPositional && self.require_var_positional() {
+                return Err(CommandError::MissingRequiredArgument { param: param.clone() });
+            }
+            let value = match param.get_default(ctx) {
+                Some(default) if missing => default?,
+                _ => param.transform(ctx).await?,
+            };
+            args.0.push_back((param.name(), value));
+        }
+        if !self.ignore_extra() {
+            let mut view = ctx.view();
+            view.skip_ws();
+            if !view.eof() {
+                let name = self.qualified_name();
+                return Err(CommandError::TooManyArguments(format!("Too many arguments passed to {name}")));
+            }
+        }
+        ctx.set_arguments(args);
+        Ok(())
+    }
+
+    fn prepare_cooldowns(&self, ctx: &Context) -> Result<(), CommandError> {
+        let Some(buckets) = self.buckets() else { return Ok(()) };
+        let time = ctx.timestamp();
+        let bucket = buckets.get_bucket(ctx, time);
+        match (buckets.update_rate_limit(ctx, time, 1), bucket) {
+            (Some(retry_after), Some(cooldown)) => {
+                Err(CommandError::CommandOnCooldown { cooldown, retry_after, type_: buckets.type_() })
+            }
+            _ => Ok(()),
+        }
+    }
+
+    async fn prepare(&self, ctx: &Context) -> Result<Option<ConcurrencySlot>> {
+        ctx.set_command(Some(self.clone()));
+        if !self.can_run(ctx).await? {
+            let name = self.qualified_name();
+            return Err(
+                CheckFailure::Message(format!("The check functions for command {name} failed.")).into()
+            );
+        }
+        let limit = self.0.max_concurrency.read().clone();
+        let slot = match limit {
+            Some(limit) => Some(limit.acquire(ctx).await?),
+            None => None,
+        };
+        if self.cooldown_after_parsing() {
+            self.parse_arguments(ctx).await?;
+            self.prepare_cooldowns(ctx)?;
+        } else {
+            self.prepare_cooldowns(ctx)?;
+            self.parse_arguments(ctx).await?;
+        }
+        self.call_before_hooks(ctx).await?;
+        Ok(slot)
+    }
+
+    /// Runs the function with the arguments that were parsed, and nothing around it.
+    pub(crate) async fn call(&self, ctx: &Context, args: Arguments) -> Result<()> {
+        guarded((self.0.callback)(ctx.clone(), args)).await
+    }
+
+    /// Runs the function and the hooks after it. `slot` is given back in between.
+    async fn call_injected(&self, ctx: &Context, slot: Option<ConcurrencySlot>) -> Result<()> {
+        let result = self.call(ctx, ctx.take_arguments()).await.map_err(|error| {
             ctx.set_command_failed();
             match error {
-                Error::CommandError(error) => *error,
-                original => CommandError::CommandInvokeError { original: original.into() },
+                Error::CommandError(_) => error,
+                other => CommandError::CommandInvokeError { original: other.into() }.into(),
+            }
+        });
+        drop(slot);
+        self.call_after_hooks(ctx).await?;
+        result
+    }
+
+    /// Runs the hooks that come before the command: its own, the cog's and the bot's.
+    pub async fn call_before_hooks(&self, ctx: &Context) -> Result<()> {
+        let own = self.0.before_invoke.read().clone();
+        if let Some(hook) = own {
+            hook(ctx.clone()).await?;
+        }
+        if let Some(cog) = self.cog() {
+            cog.before_invoke(ctx.clone()).await?;
+        }
+        ctx.bot.call_hook(ctx, |bot| &bot.before_invoke).await
+    }
+
+    /// Runs the hooks that come after the command: its own, the cog's and the bot's.
+    pub async fn call_after_hooks(&self, ctx: &Context) -> Result<()> {
+        let own = self.0.after_invoke.read().clone();
+        if let Some(hook) = own {
+            hook(ctx.clone()).await?;
+        }
+        if let Some(cog) = self.cog() {
+            cog.after_invoke(ctx.clone()).await?;
+        }
+        ctx.bot.call_hook(ctx, |bot| &bot.after_invoke).await
+    }
+
+    /// Runs the checks of the bot, the cog and the command. A check that fails with an error makes
+    /// this fail with the same error.
+    pub async fn can_run(&self, ctx: &Context) -> Result<bool> {
+        if !self.enabled() {
+            return Err(CommandError::DisabledCommand(format!("{} command is disabled", self.name())).into());
+        }
+        let original = ctx.command();
+        ctx.set_command(Some(self.clone()));
+        let result = self.run_checks(ctx).await;
+        ctx.set_command(original);
+        result
+    }
+
+    async fn run_checks(&self, ctx: &Context) -> Result<bool> {
+        if !ctx.bot.can_run(ctx, false).await? {
+            let name = self.qualified_name();
+            return Err(CheckFailure::Message(format!(
+                "The global check functions for command {name} failed."
+            ))
+            .into());
+        }
+        if let Some(cog) = self.cog()
+            && !cog.check(ctx.clone()).await?
+        {
+            return Ok(false);
+        }
+        for check in self.checks() {
+            if !check.predicate(ctx).await? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Runs the command the way a message does: with checks, cooldown, arguments from the message
+    /// and hooks. A group looks for a subcommand.
+    pub fn invoke<'a>(&'a self, ctx: &'a Context) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            let Some(group) = self.0.group.get() else {
+                let slot = self.prepare(ctx).await?;
+                // The parent group has set these, but there is no further subcommand.
+                ctx.set_subcommand(None, None);
+                return self.call_injected(ctx, slot).await;
+            };
+            let early = !*group.invoke_without_command.read();
+            let slot = if early { self.prepare(ctx).await? } else { None };
+            let (subcommand, trigger, position) = self.next_subcommand(ctx, &group.table);
+            if early {
+                self.call_injected(ctx, slot).await?;
+            }
+            ctx.push_invoked_parent();
+            if let Some(subcommand) = subcommand {
+                ctx.set_invoked_with(trigger);
+                subcommand.invoke(ctx).await
+            } else if early {
+                Ok(())
+            } else {
+                *ctx.view() = position;
+                let slot = self.prepare(ctx).await?;
+                ctx.set_subcommand(None, None);
+                self.call_injected(ctx, slot).await
             }
         })
     }
 
-    /// Hands an error to the command's own handler, then to `on_command_error`.
-    pub(crate) async fn dispatch_error(&self, ctx: &Context, error: CommandError) {
-        ctx.set_command_failed();
-        let handler = self.0.on_error.read().clone();
-        let handled = handler.is_some();
-        if let Some(handler) = handler {
-            let client = ctx.bot.client.clone();
-            client.state.dispatcher.spawn(&client, "command_error", handler(ctx.clone(), error.clone()));
+    /// Runs the command again without checks and cooldowns. The arguments are read from the
+    /// message again.
+    pub fn reinvoke<'a>(&'a self, ctx: &'a Context, call_hooks: bool) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            let Some(group) = self.0.group.get() else {
+                ctx.set_subcommand(None, None);
+                return self.reinvoke_self(ctx, call_hooks).await;
+            };
+            let early = !*group.invoke_without_command.read();
+            if early {
+                ctx.set_command(Some(self.clone()));
+                self.parse_arguments(ctx).await?;
+                if call_hooks {
+                    self.call_before_hooks(ctx).await?;
+                }
+            }
+            let (subcommand, trigger, position) = self.next_subcommand(ctx, &group.table);
+            if early {
+                self.recall(ctx, call_hooks).await?;
+            }
+            ctx.push_invoked_parent();
+            if let Some(subcommand) = subcommand {
+                ctx.set_invoked_with(trigger);
+                subcommand.reinvoke(ctx, call_hooks).await
+            } else if early {
+                Ok(())
+            } else {
+                *ctx.view() = position;
+                ctx.set_subcommand(None, None);
+                self.reinvoke_self(ctx, call_hooks).await
+            }
+        })
+    }
+
+    async fn reinvoke_self(&self, ctx: &Context, call_hooks: bool) -> Result<()> {
+        ctx.set_command(Some(self.clone()));
+        self.parse_arguments(ctx).await?;
+        if call_hooks {
+            self.call_before_hooks(ctx).await?;
         }
-        ctx.bot.command_error(ctx, error, handled);
+        self.recall(ctx, call_hooks).await
+    }
+
+    async fn recall(&self, ctx: &Context, call_hooks: bool) -> Result<()> {
+        let result = self.call(ctx, ctx.take_arguments()).await;
+        if result.is_err() {
+            ctx.set_command_failed();
+        }
+        if call_hooks {
+            self.call_after_hooks(ctx).await?;
+        }
+        result
+    }
+
+    /// Reads the name of a subcommand from the message. Also gives the position before it.
+    fn next_subcommand(
+        &self,
+        ctx: &Context,
+        table: &CommandTable,
+    ) -> (Option<Self>, Option<String>, super::StringView) {
+        let (trigger, position) = {
+            let mut view = ctx.view();
+            let position = view.clone();
+            view.skip_ws();
+            (view.get_word(), position)
+        };
+        let trigger = (!trigger.is_empty()).then_some(trigger);
+        let subcommand = trigger.as_deref().and_then(|name| table.get(name));
+        ctx.set_subcommand(subcommand.clone(), trigger.clone());
+        (subcommand, trigger, position)
+    }
+
+    /// Calls the error handlers of the command and its cog, then dispatches `on_command_error`.
+    pub(crate) async fn dispatch_error(&self, ctx: &Context, error: CommandError) -> Result<()> {
+        ctx.set_command_failed();
+        let own = self.0.on_error.read().clone();
+        let handled = async {
+            if let Some(handler) = own {
+                guarded(handler(ctx.clone(), error.clone())).await?;
+            }
+            if let Some(cog) = self.cog() {
+                cog.command_error(ctx.clone(), error.clone()).await?;
+            }
+            Ok(())
+        }
+        .await;
+        ctx.bot.dispatch_command_error(ctx, error);
+        handled
     }
 }
 
@@ -146,27 +687,244 @@ impl PartialEq for Command {
         Arc::ptr_eq(&self.0, &other.0)
     }
 }
+
 impl Eq for Command {}
 
+/// The qualified name.
 impl fmt::Display for Command {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.name())
-    }
-}
-impl fmt::Debug for Command {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "<Command name={:?}>", self.name())
+        f.write_str(&self.qualified_name())
     }
 }
 
-/// Things that can be added to a bot as a command: a [`Command`], or a function with a `command`
-/// attribute.
+impl fmt::Debug for Command {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "<Command name={:?}>", self.qualified_name())
+    }
+}
+
+/// The commands of a bot or a group by name and alias.
+#[doc(hidden)]
+#[derive(Default)]
+pub struct CommandTable(RwLock<Table>);
+
+#[derive(Default)]
+struct Table {
+    case_insensitive: bool,
+    commands: std::collections::BTreeMap<String, Command>,
+}
+
+impl Table {
+    fn key(&self, name: &str) -> String {
+        if self.case_insensitive { name.to_lowercase() } else { name.to_owned() }
+    }
+}
+
+impl CommandTable {
+    pub(crate) fn new(case_insensitive: bool) -> Self {
+        Self(RwLock::new(Table { case_insensitive, ..Table::default() }))
+    }
+
+    pub(crate) fn get(&self, name: &str) -> Option<Command> {
+        let table = self.0.read();
+        table.commands.get(&table.key(name)).cloned()
+    }
+
+    pub(crate) fn is_case_insensitive(&self) -> bool {
+        self.0.read().case_insensitive
+    }
+
+    /// Changes whether case matters. Commands that are already there are entered again, which fails if
+    /// two names differ only in case.
+    pub(crate) fn set_case_insensitive(&self, value: bool) -> Result<(), CommandRegistrationError> {
+        let mut table = self.0.write();
+        table.case_insensitive = value;
+        for (name, command) in std::mem::take(&mut table.commands) {
+            let key = table.key(&name);
+            if table.commands.insert(key, command.clone()).is_some() {
+                return Err(CommandRegistrationError { alias_conflict: command.name() != name, name });
+            }
+        }
+        Ok(())
+    }
+
+    fn add(&self, command: &Command) -> Result<(), CommandRegistrationError> {
+        let mut table = self.0.write();
+        let names = std::iter::once(command.name()).chain(command.aliases());
+        let mut entered = Vec::new();
+        for (index, name) in names.enumerate() {
+            let key = table.key(&name);
+            if table.commands.contains_key(&key) {
+                for key in entered {
+                    table.commands.remove(&key);
+                }
+                return Err(CommandRegistrationError { name, alias_conflict: index > 0 });
+            }
+            table.commands.insert(key.clone(), command.clone());
+            entered.push(key);
+        }
+        Ok(())
+    }
+
+    fn remove(&self, name: &str) -> Option<Command> {
+        let mut table = self.0.write();
+        let key = table.key(name);
+        let command = table.commands.remove(&key)?;
+        // Removing an alias leaves the command and its other aliases.
+        let is_alias = command.aliases().iter().any(|alias| table.key(alias) == key);
+        if !is_alias {
+            table.commands.retain(|_, other| *other != command);
+        }
+        Some(command)
+    }
+}
+
+/// What a [`Bot`](super::Bot) and a [`Group`] have in common: they contain commands.
+pub trait GroupMixin {
+    #[doc(hidden)]
+    fn command_table(&self) -> &CommandTable;
+
+    /// The group itself, unless this is a bot.
+    #[doc(hidden)]
+    fn as_command(&self) -> Option<&Command> {
+        None
+    }
+
+    /// All commands by their names and aliases.
+    fn all_commands(&self) -> HashMap<String, Command> {
+        self.command_table().0.read().commands.iter().map(|(k, v)| (k.clone(), v.clone())).collect()
+    }
+
+    /// The commands, each once, sorted by name.
+    fn commands(&self) -> Vec<Command> {
+        let mut seen = HashSet::new();
+        let table = self.command_table().0.read();
+        let mut commands: Vec<_> =
+            table.commands.values().filter(|command| seen.insert(Arc::as_ptr(&command.0))).cloned().collect();
+        drop(table);
+        commands.sort_by_cached_key(Command::name);
+        commands
+    }
+
+    /// Adds a command. Fails with [`CommandRegistrationError`] if the name or an alias is taken.
+    fn add_command<M>(&self, command: impl IntoCommand<M>) -> Result<()>
+    where
+        Self: Sized,
+    {
+        let command = command.into_command()?;
+        self.command_table().add(&command)?;
+        if let Some(parent) = self.as_command() {
+            *command.0.parent.write() = Arc::downgrade(&parent.0);
+        }
+        Ok(())
+    }
+
+    /// Removes a command by its name, and gives it back. With an alias, only that alias is removed.
+    fn remove_command(&self, name: &str) -> Option<Command> {
+        self.command_table().remove(name)
+    }
+
+    /// All commands, including those in groups.
+    fn walk_commands(&self) -> Vec<Command> {
+        let mut result = Vec::new();
+        for command in self.commands() {
+            result.push(command.clone());
+            if let Some(group) = command.as_group() {
+                result.extend(group.walk_commands());
+            }
+        }
+        result
+    }
+
+    /// Finds a command by its name or alias. Names of subcommands follow their group after a
+    /// space, such as `"tag create"`.
+    fn get_command(&self, name: &str) -> Option<Command> {
+        let mut names = name.split_whitespace();
+        let mut command = self.command_table().get(names.next()?)?;
+        for name in names {
+            // As in discord.py, what follows a command that is not a group is ignored.
+            let Some(group) = command.as_group() else { break };
+            command = group.command_table().get(name)?;
+        }
+        Some(command)
+    }
+
+    /// Removes all commands, also from the groups inside.
+    fn recursively_remove_all_commands(&self) {
+        for command in self.commands() {
+            if let Some(group) = command.as_group() {
+                group.recursively_remove_all_commands();
+            }
+            self.remove_command(&command.name());
+        }
+    }
+}
+
+/// A command that contains other commands. It dereferences to [`Command`].
+#[derive(Clone, PartialEq, Eq)]
+pub struct Group(pub(crate) Command);
+
+impl Group {
+    /// Whether the group's own function runs only if no subcommand was used.
+    pub fn invoke_without_command(&self) -> bool {
+        self.0.0.group.get().is_some_and(|group| *group.invoke_without_command.read())
+    }
+
+    /// Changes [`invoke_without_command`](Self::invoke_without_command).
+    pub fn set_invoke_without_command(&self, value: bool) {
+        if let Some(group) = self.0.0.group.get() {
+            *group.invoke_without_command.write() = value;
+        }
+    }
+}
+
+impl Deref for Group {
+    type Target = Command;
+
+    fn deref(&self) -> &Command {
+        &self.0
+    }
+}
+
+impl GroupMixin for Group {
+    fn command_table(&self) -> &CommandTable {
+        // A `Group` is only made from commands that have group data.
+        &self
+            .0
+            .0
+            .group
+            .get_or_init(|| GroupData {
+                table: CommandTable::default(),
+                invoke_without_command: RwLock::default(),
+            })
+            .table
+    }
+
+    fn as_command(&self) -> Option<&Command> {
+        Some(&self.0)
+    }
+}
+
+impl fmt::Display for Group {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl fmt::Debug for Group {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "<Group name={:?}>", self.qualified_name())
+    }
+}
+
+/// Things that can be used where a command is expected: a [`Command`], a [`Group`], or a function
+/// with a command attribute.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not a command",
     note = "functions need `#[bot::command]` or `#[commands::command]`"
 )]
 pub trait IntoCommand<Marker> {
-    /// Gets the command.
+    #[doc(hidden)]
     fn into_command(self) -> Result<Command>;
 }
 
@@ -176,9 +934,15 @@ impl IntoCommand<()> for Command {
     }
 }
 
+impl IntoCommand<()> for Group {
+    fn into_command(self) -> Result<Command> {
+        Ok(self.0)
+    }
+}
+
 impl<M, F: crate::registry::FnItem<M>> IntoCommand<(M,)> for F {
     fn into_command(self) -> Result<Command> {
         crate::registry::command_for(TypeId::of::<F>())
-            .ok_or_else(|| Error::type_("this function has no `command` attribute"))
+            .unwrap_or_else(|| Err(Error::type_(format!("{} is not a command", std::any::type_name::<F>()))))
     }
 }
