@@ -231,6 +231,10 @@ rust = "discord::ext::commands::Converter::convert"
 reason = "`Game` implements `Converter` itself."
 test = "tests/converters.rs::plain_values_are_converted_and_checked"
 
+[renamed."discord.app_commands.TranslationContextLocation.other"]
+rust = "discord::app_commands::TranslationContextLocation::Elsewhere"
+reason = "`Other(raw)` is the variant for unknown values in every enum of this library."
+
 [tests]
 # "discord.Example.name" = "tests/example.rs::test_name"
 "discord.VoiceProtocol" = "tests/voice.rs::a_voice_protocol_of_ones_own"
@@ -239,6 +243,13 @@ test = "tests/converters.rs::plain_values_are_converted_and_checked"
 "discord.VoiceProtocol.on_voice_server_update" = "tests/voice.rs::a_voice_protocol_of_ones_own"
 "discord.VoiceClient.on_voice_state_update" = "tests/voice.rs::connect_play_and_disconnect"
 "discord.VoiceClient.on_voice_server_update" = "tests/voice.rs::connect_play_and_disconnect"
+"discord.app_commands.Translator" = "tests/app_models.rs::commands_are_translated"
+"discord.app_commands.Translator.translate" = "tests/app_models.rs::commands_are_translated"
+"discord.app_commands.Translator.unload" = "tests/app_models.rs::commands_are_translated"
+"discord.app_commands.locale_str.message" = "tests/app_models.rs::commands_are_translated"
+"discord.app_commands.TranslationContext" = "tests/app_models.rs::translators_know_what_they_translate"
+"discord.app_commands.TranslationContextTypes" = "tests/app_models.rs::translators_know_what_they_translate"
+"discord.app_commands.Namespace" = "tests/app_checks.rs::transformers_describe_their_option_and_make_the_value"
 
 [not_applicable]
 "discord.ext.tasks.is_ambiguous" = "helper of the loop; in Rust chrono's TimeZone::from_local_datetime returns MappedLocalTime::Ambiguous for such times"

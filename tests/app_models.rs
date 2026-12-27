@@ -593,3 +593,71 @@ async fn commands_are_translated() {
     assert!(tree.translator().is_none());
     assert_eq!(LOADED.load(Ordering::Relaxed), 11);
 }
+
+/// Notes where every text is from, and translates none.
+#[derive(Clone, Default)]
+struct Places(std::sync::Arc<Mutex<Vec<String>>>);
+impl Translator for Places {
+    async fn translate(
+        &self,
+        string: &locale_str,
+        locale: Locale,
+        context: &TranslationContext,
+    ) -> discord::Result<Option<String>> {
+        if locale == Locale::Dutch {
+            let kind = match &context.data {
+                TranslationContextData::Command(_) => "command",
+                TranslationContextData::Group(_) => "group",
+                TranslationContextData::ContextMenu(_) => "menu",
+                TranslationContextData::Parameter(_) => "parameter",
+                TranslationContextData::Choice(_) => "choice",
+                other => panic!("{other:?}"),
+            };
+            self.0.lock().unwrap().push(format!("{:?} {kind} {string}", context.location));
+        }
+        Ok(None)
+    }
+}
+
+#[tokio::test]
+async fn translators_know_what_they_translate() {
+    #[app_commands::command]
+    async fn cook(
+        _: Interaction,
+        #[describe("Which")]
+        #[choices([Choice::new("Soup", 1)])]
+        meal: i64,
+    ) {
+    }
+    #[app_commands::context_menu(name = "Feed")]
+    async fn feed(_: Interaction, _user: User) {}
+
+    let world = world(vec![data::guild()]).await;
+    let tree = world.bot.tree();
+    let places = Places::default();
+    tree.set_translator(places.clone()).await.unwrap();
+    world.mock.on("PUT", COMMANDS, |_| Reply::json(json!([])));
+    tree.clear_commands(None).await.unwrap();
+    let group = Group::new("kitchen", "Food");
+    group.add_command(cook).unwrap();
+    tree.add_command(group).await.unwrap();
+    tree.add_command(feed).await.unwrap();
+    tree.sync().await.unwrap();
+    let mut seen = std::mem::take(&mut *places.0.lock().unwrap());
+    seen.sort();
+    let location = |location: TranslationContextLocation, rest: &str| format!("{location:?} {rest}");
+    let mut expected = [
+        location(TranslationContextLocation::CommandDescription, "command …"),
+        location(TranslationContextLocation::CommandName, "command cook"),
+        location(TranslationContextLocation::CommandName, "menu Feed"),
+        location(TranslationContextLocation::GroupDescription, "group Food"),
+        location(TranslationContextLocation::GroupName, "group kitchen"),
+        location(TranslationContextLocation::ParameterDescription, "parameter Which"),
+        location(TranslationContextLocation::ParameterName, "parameter meal"),
+        location(TranslationContextLocation::ChoiceName, "choice Soup"),
+    ];
+    expected.sort();
+    assert_eq!(seen, expected);
+    assert_eq!(TranslationContextLocation::Elsewhere.to_string(), "other");
+    tree.set_translator(None).await.unwrap();
+}
