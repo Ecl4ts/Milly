@@ -281,6 +281,21 @@ macro_rules! bot_options {
             pub fn description(self, description: impl Into<String>) -> Self {
                 self.setting(|settings| settings.description = description.into())
             }
+
+            /// Where application commands can be used, unless they say so themselves.
+            #[must_use]
+            pub fn allowed_contexts(self, contexts: crate::app_commands::AppCommandContext) -> Self {
+                self.tree().set_allowed_contexts(contexts);
+                self
+            }
+
+            /// What the bot has to be installed to for its application commands to be usable, unless they
+            /// say so themselves.
+            #[must_use]
+            pub fn allowed_installs(self, installs: crate::app_commands::AppInstallationType) -> Self {
+                self.tree().set_allowed_installs(installs);
+                self
+            }
         }
     };
 }

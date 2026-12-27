@@ -356,7 +356,7 @@ macro_rules! common {
                 /// otherwise. This has no effect on anything inside a group.
                 ///
                 /// Discord does not check this reliably on its side for every guild: also use
-                /// [`checks::has_permissions`](super::checks::has_permissions) where it matters.
+                /// [`checks::has_permissions`](fn@super::checks::has_permissions) where it matters.
                 $permissions set_default_permissions default_permissions: Option<Permissions>;
                 /// Anything you want to keep with it. The library does not use it.
                 $extras set_extras extras: HashMap<String, Value>;
@@ -481,7 +481,7 @@ macro_rules! checked {
 
 /// A slash command.
 ///
-/// Make one with [`#[bot::tree::command]`](crate::bot::tree::command) or
+/// Make one with [`#[bot::tree::command]`](crate::prelude::bot::tree::command) or
 /// [`#[app_commands::command]`](macro@super::command).
 #[derive(Clone)]
 pub struct Command(Arc<CommandInner>);
@@ -1409,7 +1409,7 @@ impl Group {
 
 /// A command in the right-click menu of a user or a message.
 ///
-/// Make one with [`#[bot::tree::context_menu]`](crate::bot::tree::context_menu), or with [`ContextMenu::new`]
+/// Make one with [`#[bot::tree::context_menu]`](crate::prelude::bot::tree::context_menu), or with [`ContextMenu::new`]
 /// from any function or closure, for example one that uses a cog.
 #[derive(Clone)]
 pub struct ContextMenu(Arc<ContextMenuInner>);

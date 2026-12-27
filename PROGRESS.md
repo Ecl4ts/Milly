@@ -19,16 +19,16 @@ For whoever continues this work. `CLAUDE.md` has the rules and the architecture.
   every enum value, flag and permission.
 
 - **Phase 4, prefix commands:** commands, groups, cogs, checks, cooldowns, converters, flags, extensions, help. Tests:
-  `tests/{commands,converters,flags,help}.rs`; `tests/data/help.json` is the output of discord.py itself. Hybrid
-  commands are still missing, since they need `app_commands`.
+  `tests/{commands,converters,flags,help}.rs`; `tests/data/help.json` is the output of discord.py itself.
+- **Phase 5, application commands:** the tree, slash commands, context menus, groups, checks, transformers,
+  autocomplete, translation, and hybrid commands. Tests: `tests/{app_commands,hybrid}.rs`, `tests/ui/`.
 
 ## Next, in this order (work on `main`, no parallel branches)
 
-1. Phases 5 to 11 as in the brief: app_commands (then hybrid commands), ui, tasks, voice, parity sweep, memory, release.
+1. Phases 6 to 11 as in the brief: ui, tasks, voice, parity sweep, memory, release.
 
 ## Known problems
 
 - There is no `.env`, so nothing has been tested against real Discord.
 - Voice events reach the cache, but not a voice client, until phase 8.
 - MESSAGE_UPDATE does not refresh the components of a view yet; do it in the ui phase.
-- `AppCommand` and `AppCommandPermissions` in `src/audit_logs.rs` are stand-ins until `app_commands` exists.

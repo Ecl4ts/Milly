@@ -809,6 +809,38 @@ macro_rules! array_flags {
 }
 array_flags!(AutoModPresets from 1, AppCommandContext from 0, AppInstallationType from 0);
 
+impl AppCommandContext {
+    /// The number Discord uses for guilds.
+    pub const GUILD: u8 = 0;
+    /// The number Discord uses for the DM channel with the bot.
+    pub const DM_CHANNEL: u8 = 1;
+    /// The number Discord uses for other DMs and group DMs.
+    pub const PRIVATE_CHANNEL: u8 = 2;
+
+    /// These contexts plus those that `other` allows.
+    ///
+    /// In discord.py a context can also be unset, so there `other` can take contexts away.
+    #[must_use]
+    pub fn merge(self, other: Self) -> Self {
+        Self::from_bits(self.value() | other.value())
+    }
+}
+
+impl AppInstallationType {
+    /// The number Discord uses for installs to a guild.
+    pub const GUILD: u8 = 0;
+    /// The number Discord uses for installs to a user.
+    pub const USER: u8 = 1;
+
+    /// These installs plus those that `other` allows.
+    ///
+    /// In discord.py an install type can also be unset, so there `other` can take types away.
+    #[must_use]
+    pub fn merge(self, other: Self) -> Self {
+        Self::from_bits(self.value() | other.value())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

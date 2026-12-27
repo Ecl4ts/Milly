@@ -208,7 +208,7 @@ pub fn has_permissions(permissions: impl Into<PermissionOverwrite>) -> Check {
     })
 }
 
-/// Like [`has_permissions`], for the bot itself. Fails with [`CheckFailure::BotMissingPermissions`].
+/// Like [`has_permissions`](fn@has_permissions), for the bot itself. Fails with [`CheckFailure::BotMissingPermissions`].
 pub fn bot_has_permissions(permissions: impl Into<PermissionOverwrite>) -> Check {
     let wanted = permissions.into();
     Check::sync(move |interaction| match missing(&wanted, interaction.app_permissions()) {

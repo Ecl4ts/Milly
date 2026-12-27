@@ -1,0 +1,17 @@
+error: `hybrid_group` has no argument `invoke_without_command`; expected one of `name`, `parent`, `aliases`, `help`, `brief`, `usage`, `description`, `extras`, `enabled`, `hidden`, `rest_is_raw`, `require_var_positional`, `ignore_extra`, `cooldown_after_parsing`, `with_app_command`, `case_insensitive`, `fallback`, `guild_ids`
+ --> tests/ui/hybrid_mistakes.rs:3:21
+  |
+3 | #[bot::hybrid_group(invoke_without_command = true)]
+  |                     ^^^^^^^^^^^^^^^^^^^^^^
+
+error: an `Enum` requires at least two values
+ --> tests/ui/hybrid_mistakes.rs:9:6
+  |
+9 | enum Single {
+  |      ^^^^^^
+
+error: each variant of a `Union` holds one type, like `Member(Member)`
+  --> tests/ui/hybrid_mistakes.rs:15:5
+   |
+15 |     Member,
+   |     ^^^^^^

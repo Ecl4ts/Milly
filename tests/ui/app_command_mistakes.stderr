@@ -1,0 +1,66 @@
+error: unknown parameter given: pizzas
+  --> tests/ui/app_command_mistakes.rs:12:26
+   |
+12 | #[app_commands::describe(pizzas = "How many")]
+   |                          ^^^^^^
+
+error: `command` has no argument `colour`; expected one of `name`, `extras`, `nsfw`, `auto_locale_strings`, `guild`, `guilds`, `parent`, `description`
+  --> tests/ui/app_command_mistakes.rs:17:22
+   |
+17 | #[bot::tree::command(colour = "red")]
+   |                      ^^^^^^
+
+error: the first parameter of an application command must be `interaction: Interaction`
+  --> tests/ui/app_command_mistakes.rs:33:31
+   |
+33 | async fn context_instead(ctx: Context) {
+   |                               ^^^^^^^
+
+error[E0277]: `Pizza` cannot be used as a parameter of a slash command
+ --> tests/ui/app_command_mistakes.rs:7:56
+  |
+7 | async fn no_such_type(interaction: Interaction, pizza: Pizza) {
+  |                                                        ^^^^^ Discord has no option type for this
+  |
+help: the trait `Transformer` is not implemented for `Pizza`
+ --> tests/ui/app_command_mistakes.rs:4:1
+  |
+4 | struct Pizza;
+  | ^^^^^^^^^^^^
+  = note: implement `app_commands::Transformer` for it, or derive `commands::Literal` or `app_commands::Union`
+  = help: the following other types implement trait `Transformer`:
+            AppCommandChannel
+            AppCommandThread
+            CategoryChannel
+            ForumChannel
+            MemberOrUser
+            StageChannel
+            TextChannel
+            Timestamp
+          and $N others
+  = note: required for `Pizza` to implement `SlashParameter`
+note: required by a bound in `discord::app_commands::commands::ParameterData::new`
+ --> src/app_commands/commands.rs
+  |
+  | impl ParameterData {
+...
+  |     pub fn new<T: SlashParameter>(name: &'static str) -> Result<Self> {
+  |                   ^^^^^^^^^^^^^^ required by this bound in `ParameterData::new`
+
+error[E0593]: function is expected to take 2 arguments, but it takes 0 arguments
+  --> tests/ui/app_command_mistakes.rs:27:37
+   |
+22 | async fn takes_nothing() -> Vec<Choice<String>> {
+   | ----------------------------------------------- takes 0 arguments
+...
+27 | #[app_commands::autocomplete(name = takes_nothing)]
+   |                                     ^^^^^^^^^^^^^ expected function that takes 2 arguments
+   |
+   = note: required for `fn() -> impl Future<Output = Vec<discord::app_commands::Choice<std::string::String>>> {takes_nothing}` to implement `IntoAutocomplete<(_, _)>`
+note: required by a bound in `discord::app_commands::commands::ParameterData::autocomplete`
+  --> src/app_commands/commands.rs
+   |
+   | impl ParameterData {
+...
+   |     pub fn autocomplete<M>(mut self, callback: impl IntoAutocomplete<M>) -> Result<Self> {
+   |                                                     ^^^^^^^^^^^^^^^^^^^ required by this bound in `ParameterData::autocomplete`

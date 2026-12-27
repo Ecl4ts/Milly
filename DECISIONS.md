@@ -144,3 +144,32 @@ Where the port had to choose, and why. Newest sections last.
   `filter_commands` takes `sort` but no key. `paginator.add_line(line)?.empty(true)` is `add_line(line, empty=True)`.
 - A command named `help` clashes with the built-in one only when the bot starts, so
   `Bot::new(..).help_command(None)` still makes room for it.
+
+## Application commands
+
+- **Attributes** are told apart by their path (`app_commands::...`, `bot::tree::...`). `#[describe]`, `#[rename]`,
+  `#[choices]`, `#[autocomplete]` and `#[default]` can also sit on the parameter itself. Doc comments are read for
+  descriptions, in Google, Sphinx and NumPy style as in discord.py.
+- **Groups:** a class cannot be subclassed, so a group is a `Group` value. In a cog it is a method without parameters
+  that returns the `Group`, and `parent = that_method` refers to it.
+- `CommandTree` methods with keyword arguments are awaited. `copy_global_to` has none and is a plain call. There is one
+  tree per client, so `tree_cls` is replaced by `tree.set_interaction_check` and `tree.set_error_handler`.
+- `override=True` is `.override_(true)` on the tree and `replace_command` on a group. Commands are listed by name.
+- `Group` getters are `get_*`, because the plain names are its chainable setters.
+- `default_member_permissions` is sent as a string, as Discord documents; discord.py sends an integer.
+- An autocomplete callback gets the text typed so far as a `String`, also for numbers. Checks cannot be put on it.
+- **Enums:** `#[derive(app_commands::Enum)]` is Python's `enum.Enum`, `#[derive(app_commands::Union)]` is `Union`.
+  `commands::Union` and `commands::Literal` work in slash commands too.
+- `AppCommandContext` and `AppInstallationType` have no unset state, so their `merge` can only add. The attributes on
+  commands do tell unset from false.
+- The HTTP session is type-erased, because its real type made rustc overflow while proving that commands are `Send`.
+
+## Hybrid commands
+
+- They are ordinary `Command`s with `is_hybrid()`, `app_command()` and `fallback()`, not separate types.
+- `hybrid_group` always has `invoke_without_command`, as in discord.py, and so does not accept the argument.
+- A type with both `Converter` and `Transformer` is a text option unless both came from a derive.
+- Flags become options, whose values go back through the flag parser as text. An attachment cannot be one. A member who
+  came with the interaction is found even if not cached.
+- A context default (`Author`, ...) is only used by the prefix side when the option was left out, as in discord.py.
+- What `ctx.send` answers to an interaction is edited and deleted with the token of the interaction.
