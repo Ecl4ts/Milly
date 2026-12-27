@@ -117,6 +117,7 @@ pub use emoji::*;
 pub use enums::*;
 pub use errors::*;
 pub use ext::commands;
+pub use ext::tasks;
 pub use file::File;
 pub use flags::*;
 pub use guild::*;

@@ -24,10 +24,11 @@ For whoever continues this work. `CLAUDE.md` has the rules and the architecture.
   autocomplete, translation, and hybrid commands. Tests: `tests/{app_commands,hybrid}.rs`, `tests/ui/`.
 - **Phase 6, ui:** every select, layout views and their items, modals and their inputs, dynamic items, persistent
   views, refresh on MESSAGE_UPDATE. Tests: `tests/{views,ui}.rs`; expected payloads come from discord.py itself.
+- **Phase 7, tasks and extensions:** loops of functions and cogs with their hooks. Tests: `tests/tasks.rs`.
 
 ## Next, in this order (work on `main`, no parallel branches)
 
-1. Phases 7 to 11 as in the brief: tasks, voice, parity sweep, memory, release.
+1. Phases 8 to 11 as in the brief: voice, parity sweep, memory, release.
 
 ## Known problems
 

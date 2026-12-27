@@ -8,6 +8,7 @@ mod command;
 mod derives;
 mod events;
 mod func;
+mod tasks;
 mod ui;
 
 use proc_macro::TokenStream;
@@ -529,4 +530,38 @@ pub fn ui_select(_args: TokenStream, item: TokenStream) -> TokenStream {
     let error = ui::stray("select", proc_macro2::Span::call_site()).to_compile_error();
     let item = proc_macro2::TokenStream::from(item);
     quote::quote!(#error #item).into()
+}
+
+/// Runs a function again and again in the background, like `@tasks.loop(seconds=5.0)`.
+///
+/// Takes `seconds`, `minutes`, `hours`, `time`, `count`, `reconnect` and `name`. The function stays an
+/// ordinary function, and gets methods such as `start`, `stop` and `is_running` from the prelude.
+#[proc_macro_attribute]
+pub fn tasks_loop(args: TokenStream, item: TokenStream) -> TokenStream {
+    expand(args, item, "loop_", "None", tasks::loop_)
+}
+
+/// Runs a function before a loop starts, like `@heartbeat.before_loop`: `#[tasks::before_loop(heartbeat)]`.
+///
+/// It can take the first arguments of the loop, or none.
+#[proc_macro_attribute]
+pub fn tasks_before_loop(args: TokenStream, item: TokenStream) -> TokenStream {
+    expand(args, item, "before_loop", "before_loop", tasks::hook)
+}
+
+/// Runs a function after a loop has finished or was cancelled, like `@heartbeat.after_loop`:
+/// `#[tasks::after_loop(heartbeat)]`.
+///
+/// It can take the first arguments of the loop, or none.
+#[proc_macro_attribute]
+pub fn tasks_after_loop(args: TokenStream, item: TokenStream) -> TokenStream {
+    expand(args, item, "after_loop", "after_loop", tasks::hook)
+}
+
+/// Handles the error that stopped a loop, like `@heartbeat.error`: `#[tasks::error(heartbeat)]`.
+///
+/// It can take the first arguments of the loop, and then takes the error.
+#[proc_macro_attribute]
+pub fn tasks_error(args: TokenStream, item: TokenStream) -> TokenStream {
+    expand(args, item, "error", "error", tasks::hook)
 }

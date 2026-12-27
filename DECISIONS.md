@@ -185,3 +185,16 @@ Where the port had to choose, and why. Newest sections last.
   came with the interaction is found even if not cached.
 - A context default (`Author`, ...) is only used by the prefix side when the option was left out, as in discord.py.
 - What `ctx.send` answers to an interaction is edited and deleted with the token of the interaction.
+
+## Tasks
+
+- `#[tasks::loop_(..)]` leaves the function as it is. Its loop is found by the function's type, so `heartbeat.start(bot)`
+  works on the function itself, and there is one loop per function in the program. `heartbeat(bot).await` runs the body
+  once. In a cog the loop is what the method returns: `self.printer().start()`; it exists once the cog was added to a bot.
+- `start` panics when the loop is already running, where discord.py raises `RuntimeError`: it is a mistake in the code,
+  and `start` returns the task.
+- `before_loop`, `after_loop` and `error` get as many of the loop's first arguments as they ask for.
+- `datetime.time` is `tasks::Time`, with `.tz(zone)`. With several time zones the earliest next time counts;
+  discord.py compares the times without their zones and can pick a later one.
+- Exception types are Rust error types: `add_exception_type::<std::io::Error>()`.
+- A loop whose options are only known at run time is `tasks::loop_().seconds(5).coro(function)?`.

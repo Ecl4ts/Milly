@@ -1,0 +1,57 @@
+error: `loop_` has no argument `second`; expected one of `seconds`, `minutes`, `hours`, `time`, `count`, `reconnect`, `name`
+ --> tests/ui/task_mistakes.rs:3:16
+  |
+3 | #[tasks::loop_(second = 5.0)]
+  |                ^^^^^^
+
+error: Total number of seconds cannot be less than zero.
+ --> tests/ui/task_mistakes.rs:6:26
+  |
+6 | #[tasks::loop_(seconds = -5)]
+  |                          ^
+
+error: `loop_` only takes named arguments, like `seconds = 5.0`
+ --> tests/ui/task_mistakes.rs:9:16
+  |
+9 | #[tasks::loop_(5.0)]
+  |                ^^^
+
+error: Cannot mix explicit time with relative time
+  --> tests/ui/task_mistakes.rs:12:36
+   |
+12 | #[tasks::loop_(seconds = 5, time = tasks::Time::new(1, 0, 0))]
+   |                                    ^^^^^
+
+error: count must be greater than 0 or None.
+  --> tests/ui/task_mistakes.rs:15:24
+   |
+15 | #[tasks::loop_(count = 0)]
+   |                        ^
+
+error: a loop keeps its arguments between iterations, so it cannot take a reference; take the value itself
+  --> tests/ui/task_mistakes.rs:19:24
+   |
+19 | async fn borrows(name: &str) {}
+   |                        ^
+
+error: `before_loop` needs the loop it belongs to, like `#[tasks::before_loop(heartbeat)]`
+  --> tests/ui/task_mistakes.rs:21:1
+   |
+21 | #[tasks::before_loop]
+   | ^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: this error originates in the attribute macro `tasks::before_loop` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: this is not a loop of the same cog
+  --> tests/ui/task_mistakes.rs:31:26
+   |
+31 |     #[tasks::before_loop(print)]
+   |                          ^^^^^
+
+warning: unused variable: `name`
+  --> tests/ui/task_mistakes.rs:19:18
+   |
+19 | async fn borrows(name: &str) {}
+   |                  ^^^^ help: if this is intentional, prefix it with an underscore: `_name`
+   |
+   = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default

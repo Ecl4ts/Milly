@@ -13,6 +13,7 @@ use crate::args::Args;
 use crate::command::{self, Callee, attribute_args, finish_attrs, is_command, last_name};
 use crate::events;
 use crate::func::{Function, add_result, doc_comment, prepare};
+use crate::tasks;
 
 const CONTEXT: &str = "ctx: Context";
 const INTERACTION: &str = "interaction: Interaction";
@@ -79,6 +80,7 @@ pub fn write(method: &mut ImplItemFn, receiver: &FnArg, function: &Function) {
 
 struct Parts {
     app: app::Parts,
+    tasks: tasks::Parts,
     /// The variable of each command and the expression that builds it.
     commands: Vec<(Ident, TokenStream)>,
     /// Parent and child.
@@ -184,7 +186,7 @@ fn method(
     if method.attrs.iter().any(app::is_command) {
         special_name(&name, self_name, &ident)?;
     }
-    if parts.app.method(method)? {
+    if parts.tasks.method(method)? || parts.app.method(method)? {
         return Ok(());
     }
     if let Some(index) = method.attrs.iter().position(is_command) {
@@ -290,6 +292,7 @@ pub fn cog(args: TokenStream, mut block: ItemImpl, is_group: bool) -> Result<Tok
 
     let mut parts = Parts {
         app: app::Parts::new(&block),
+        tasks: tasks::Parts::new(&block),
         commands: Vec::new(),
         children: Vec::new(),
         related: Vec::new(),
@@ -308,10 +311,13 @@ pub fn cog(args: TokenStream, mut block: ItemImpl, is_group: bool) -> Result<Tok
         }
     }
     let (impl_generics, _, where_clause) = block.generics.split_for_impl();
+    let tasks::Parts { loops, hooks: loop_hooks, accessors, .. } = parts.tasks;
+    let accessors = (!accessors.is_empty())
+        .then(|| quote!(impl #impl_generics #self_ty #where_clause { #(#accessors)* }));
     if let Some(errors) = errors {
         let errors = errors.to_compile_error();
         return Ok(
-            quote!(#errors #block impl #impl_generics ::discord::ext::commands::Cog for #self_ty #where_clause {}),
+            quote!(#errors #block #accessors impl #impl_generics ::discord::ext::commands::Cog for #self_ty #where_clause {}),
         );
     }
 
@@ -338,7 +344,7 @@ pub fn cog(args: TokenStream, mut block: ItemImpl, is_group: bool) -> Result<Tok
     };
     let description =
         description.map(|text| quote!(__definition.description = ::core::option::Option::Some(#text);));
-    let Parts { app, commands, children, related, listeners, hooks } = parts;
+    let Parts { app, commands, children, related, listeners, hooks, .. } = parts;
     let app = app.define(|name| {
         quote!(__definition.app_commands.push(::discord::app_commands::AnyCommand::from(#name.clone()));)
     });
@@ -351,6 +357,7 @@ pub fn cog(args: TokenStream, mut block: ItemImpl, is_group: bool) -> Result<Tok
     });
     Ok(quote! {
         #block
+        #accessors
 
         impl #impl_generics ::discord::ext::commands::Cog for #self_ty #where_clause {
             #[doc(hidden)]
@@ -365,6 +372,8 @@ pub fn cog(args: TokenStream, mut block: ItemImpl, is_group: bool) -> Result<Tok
                 #( let __this = ::std::sync::Arc::clone(__cog); #builds )*
                 #( let __this = ::std::sync::Arc::clone(__cog); #related )*
                 #(#children)*
+                #(#loops)*
+                #(#loop_hooks)*
                 #( __definition.commands.push(#roots.clone()); )*
                 #( let __this = ::std::sync::Arc::clone(__cog); __definition.listeners.push(#listeners); )*
                 ::core::result::Result::Ok(())
@@ -375,7 +384,10 @@ pub fn cog(args: TokenStream, mut block: ItemImpl, is_group: bool) -> Result<Tok
 }
 
 pub fn is_ours(attr: &Attribute) -> bool {
-    is_command(attr) || last_name(attr) == "listener" || RELATED.contains(&last_name(attr).as_str())
+    is_command(attr)
+        || tasks::is_ours(attr)
+        || last_name(attr) == "listener"
+        || RELATED.contains(&last_name(attr).as_str())
 }
 
 /// The error for an attribute that only means something in a cog.

@@ -12,6 +12,7 @@ use super::errors::CommandError;
 use crate::app_commands::{AnyCommand, AppCommandError, Group as AppGroup};
 use crate::errors::{Error, Result};
 use crate::events::{Handler, ListenerId};
+use crate::ext::tasks::AnyLoop;
 use crate::interactions::Interaction;
 use crate::internal::{BoxFuture, Mutex, RwLock};
 
@@ -157,6 +158,7 @@ pub struct CogDefinition {
     /// The group of a `GroupCog`, which gets the application commands.
     pub group: Option<AppGroup>,
     pub listeners: Vec<(&'static str, Handler)>,
+    pub loops: Vec<AnyLoop>,
 }
 
 /// [`Cog`] with boxed futures, so that cogs of different types fit in one map.
@@ -250,6 +252,8 @@ struct Inner {
     app_commands: Vec<AnyCommand>,
     group: Option<AppGroup>,
     listeners: Vec<(&'static str, Handler)>,
+    /// Only kept so that the methods of the cog find them.
+    _loops: Vec<AnyLoop>,
     listener_ids: Mutex<Vec<ListenerId>>,
     /// The help command, if it was given to this cog. The bot owns it.
     help_command: RwLock<Option<Command>>,
@@ -284,6 +288,7 @@ impl AnyCog {
             app_commands: definition.app_commands,
             group: definition.group,
             listeners: definition.listeners,
+            _loops: definition.loops,
             listener_ids: Mutex::default(),
             help_command: RwLock::default(),
         }));

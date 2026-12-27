@@ -235,6 +235,9 @@ test = "tests/converters.rs::plain_values_are_converted_and_checked"
 # "discord.Example.name" = "tests/example.rs::test_name"
 
 [not_applicable]
+"discord.ext.tasks.is_ambiguous" = "helper of the loop; in Rust chrono's TimeZone::from_local_datetime returns MappedLocalTime::Ambiguous for such times"
+"discord.ext.tasks.is_imaginary" = "helper of the loop; in Rust chrono's TimeZone::from_local_datetime returns MappedLocalTime::None for such times"
+"discord.ext.tasks.resolve_datetime" = "helper of the loop; it works on datetime objects with an unresolved time zone, which chrono does not have. tasks::Time does the same internally"
 "discord.Enum" = "discord.py's own runtime imitation of enum.Enum (a metaclass). Rust enums are part of the language and have no common base class."
 "discord.Enum.*" = "Class method inherited from the runtime Enum base class, which cannot exist for Rust enums."
 

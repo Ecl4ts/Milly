@@ -4,6 +4,10 @@ pub use crate::abc::{self, GuildChannel as _, Messageable, PrivateChannel as _, 
 pub use crate::app_commands;
 pub use crate::events;
 pub use crate::ext::commands::{self, Bot, BucketType, CommandError, Context, GroupMixin};
+pub use crate::ext::tasks::{
+    self, LoopExt as _, Start0 as _, Start1 as _, Start2 as _, Start3 as _, Start4 as _, Start5 as _,
+    Start6 as _, Start7 as _, Start8 as _,
+};
 pub use crate::ui::{Button, LayoutView, Modal, Select, TextInput, View, ViewState};
 pub use crate::{
     ButtonStyle, Channel, Client, Color, Colour, Embed, File, Guild, Intents, Interaction, Member,

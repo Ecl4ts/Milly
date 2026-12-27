@@ -14,6 +14,7 @@ use crate::errors::{Error, Result};
 use crate::events::{ErrorHandler, Handler};
 use crate::ext::commands::core::{Command, CommandErrorHandler, GroupMixin, Hook};
 use crate::ext::commands::{Bot, Check};
+use crate::ext::tasks::AnyLoop;
 
 /// Which module the attribute was called through: `#[bot::event]` or `#[client::event]`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,6 +59,10 @@ pub enum Item {
     Setup(&'static str, fn() -> Handler),
     /// The `teardown` function of an extension, with the path of its module.
     Teardown(&'static str, fn() -> Handler),
+    /// A background loop. There is one per function in the whole program.
+    Loop(fn() -> Result<AnyLoop>),
+    /// Something that runs before or after a loop or handles its errors, with the function of the loop.
+    LoopHook(fn() -> TypeId, fn(&AnyLoop)),
 }
 
 /// One use of an attribute.
@@ -180,6 +185,24 @@ pub(crate) fn extension(name: &str) -> Option<Extension> {
         }
     }
     found
+}
+
+/// Builds the loop that belongs to a function, with its hooks.
+pub(crate) fn loop_for(function: TypeId) -> Option<Result<AnyLoop>> {
+    let built = inventory::iter::<Registration>().find_map(|r| match &r.item {
+        Item::Loop(build) if (r.function)() == function => Some(build()),
+        _ => None,
+    })?;
+    if let Ok(built) = &built {
+        for registration in inventory::iter::<Registration>() {
+            if let Item::LoopHook(target, attach) = &registration.item
+                && target() == function
+            {
+                attach(built);
+            }
+        }
+    }
+    Some(built)
 }
 
 fn register_events(client: &Client, target: Target) {
