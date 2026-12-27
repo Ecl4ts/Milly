@@ -109,7 +109,7 @@ impl AudioSource for Tone {
             return Ok(Vec::new());
         }
         self.0 -= 1;
-        let sample = |i: usize| if (i / 48) % 2 == 0 { 12_000_i16 } else { -12_000 };
+        let sample = |i: usize| if (i / 48).is_multiple_of(2) { 12_000_i16 } else { -12_000 };
         Ok((0..Encoder::SAMPLES_PER_FRAME)
             .flat_map(|i| [sample(i), sample(i)])
             .flat_map(i16::to_le_bytes)

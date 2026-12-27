@@ -233,6 +233,12 @@ test = "tests/converters.rs::plain_values_are_converted_and_checked"
 
 [tests]
 # "discord.Example.name" = "tests/example.rs::test_name"
+"discord.VoiceProtocol" = "tests/voice.rs::a_voice_protocol_of_ones_own"
+"discord.VoiceProtocol.cleanup" = "tests/voice.rs::a_voice_protocol_of_ones_own"
+"discord.VoiceProtocol.on_voice_state_update" = "tests/voice.rs::a_voice_protocol_of_ones_own"
+"discord.VoiceProtocol.on_voice_server_update" = "tests/voice.rs::a_voice_protocol_of_ones_own"
+"discord.VoiceClient.on_voice_state_update" = "tests/voice.rs::connect_play_and_disconnect"
+"discord.VoiceClient.on_voice_server_update" = "tests/voice.rs::connect_play_and_disconnect"
 
 [not_applicable]
 "discord.ext.tasks.is_ambiguous" = "helper of the loop; in Rust chrono's TimeZone::from_local_datetime returns MappedLocalTime::Ambiguous for such times"
@@ -274,3 +280,10 @@ test = "tests/converters.rs::plain_values_are_converted_and_checked"
 
 "discord.ext.tasks.SleepHandle" = "Undocumented pair of an asyncio TimerHandle and Future used inside Loop. tokio::time::Sleep is that object, including the reset."
 "discord.ext.tasks.SleepHandle.*" = "Method of the internal asyncio TimerHandle wrapper, for which tokio::time::Sleep stands in."
+
+"discord.opus.is_loaded" = "libopus is compiled in by the voice feature, so it can't be missing at run time and there is nothing to load."
+"discord.opus.load_opus" = "libopus is compiled in by the voice feature, so it can't be missing at run time and there is nothing to load."
+"discord.opus.OpusNotLoaded" = "Only raised when the libopus shared library wasn't found at run time. Here it is compiled in by the voice feature."
+"discord.VoiceClient.ws" = "Undocumented attribute that exposes the internal voice websocket object of the connection state."
+"discord.VoiceClient.create_connection_state" = "Undocumented factory with which a Python subclass swaps the internal VoiceConnectionState object."
+"discord.VoiceClient.checked_add" = "Undocumented helper that wraps an RTP counter at its limit. Rust integers have wrapping_add."

@@ -25,12 +25,14 @@ For whoever continues this work. `CLAUDE.md` has the rules and the architecture.
 - **Phase 6, ui:** every select, layout views and their items, modals and their inputs, dynamic items, persistent
   views, refresh on MESSAGE_UPDATE. Tests: `tests/{views,ui}.rs`; expected payloads come from discord.py itself.
 - **Phase 7, tasks and extensions:** loops of functions and cogs with their hooks. Tests: `tests/tasks.rs`.
+- **Phase 8, voice:** voice gateway v8, UDP, both encryption modes, DAVE, resuming and moving, players, FFmpeg and Opus.
+  Tests: `tests/voice.rs` (a fake voice server and a second DAVE member), `tests/ffmpeg.rs` (a fake FFmpeg). Not tried
+  against real Discord or a real FFmpeg yet.
 
 ## Next, in this order (work on `main`, no parallel branches)
 
-1. Phases 8 to 11 as in the brief: voice, parity sweep, memory, release.
+1. Phases 9 to 11 as in the brief: parity sweep, memory, release.
 
 ## Known problems
 
 - There is no `.env`, so nothing has been tested against real Discord.
-- Voice events reach the cache, but not a voice client, until phase 8.

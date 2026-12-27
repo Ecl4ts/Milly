@@ -198,3 +198,23 @@ Where the port had to choose, and why. Newest sections last.
   discord.py compares the times without their zones and can pick a later one.
 - Exception types are Rust error types: `add_exception_type::<std::io::Error>()`.
 - A loop whose options are only known at run time is `tasks::loop_().seconds(5).coro(function)?`.
+
+## Voice
+
+- The `voice` feature compiles libopus in, so there is no `opus.load_opus`. It is not a default feature because it needs
+  CMake and a C compiler.
+- discord.py 2.7.1 is written for davey 0.1. In davey 0.2 processing a commit or welcome no longer switches the keys:
+  the transition is prepared, and executed when op 22 arrives (at once for transition 0). A commit that davey ignores
+  because there is no group yet is not answered.
+- DAVE epoch messages are handled even if there is no session yet.
+- After close code 4015 the websocket is resumed directly and is ready with RESUMED. discord.py waits for voice
+  updates that Discord does not send in this case. If the resume fails, a full reconnect follows.
+- Any error while reconnecting is retried, not only a timeout. After five attempts the last error is returned.
+- `disconnect` cancels a connection attempt that is still running.
+- Voice updates are handled one after the other by a single task.
+- `play(source)` is awaited, and FFmpeg starts there instead of in the constructor of the source, so a missing FFmpeg is
+  an error of `play`. Playing while another source is paused stops that source.
+- `pipe=True` is `FFmpegInput::Pipe(reader)`.
+- `Guild::voice_client()` and `Client::voice_clients()` give `VoiceClient`s. A connection made with `cls` is found with
+  `guild.voice_protocol::<T>()`, because Rust needs to know the type.
+- A probed bitrate is at least 512 kbit/s. That looks like a mistake in discord.py (`max` for `min`) but is kept.

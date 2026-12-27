@@ -1,6 +1,6 @@
 use discord::prelude::*;
 
-#[tasks::loop_(seconds = "5")]
+#[tasks::loop_(count = "5")]
 async fn text() {}
 
 #[tasks::loop_(seconds = 5)]

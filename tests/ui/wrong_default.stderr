@@ -1,15 +1,14 @@
-error[E0277]: the trait bound `i64: From<&str>` is not satisfied
+error[E0277]: the trait bound `Colour: From<&str>` is not satisfied
  --> tests/ui/wrong_default.rs:4:39
   |
-4 | async fn ping(ctx: Context, #[default("one")] times: i64) {
-  |                                       ^^^^^ the trait `From<&str>` is not implemented for `i64`
+4 | async fn ping(ctx: Context, #[default("red")] colour: discord::Colour) {
+  |                                       ^^^^^ the trait `From<&str>` is not implemented for `Colour`
   |
-  = help: `i64` implements trait `From<T>`:
-            From<bool>
-            From<i16>
-            From<i32>
-            From<i8>
-            From<u16>
-            From<u32>
-            From<u8>
-  = note: required for `&str` to implement `Into<i64>`
+help: the trait `From<&str>` is not implemented for `Colour`
+      but trait `From<u32>` is implemented for it
+ --> src/colour.rs
+  |
+  | impl From<u32> for Colour {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: for that trait implementation, expected `u32`, found `&str`
+  = note: required for `&str` to implement `Into<Colour>`
