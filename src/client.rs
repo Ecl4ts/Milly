@@ -23,7 +23,7 @@ use crate::state::{ConnectionState, State, presence_payload};
 use crate::ui::{AnyView, IntoView};
 use crate::user::{ClientUser, ClientUserData, User};
 use crate::utils::{self, LevelFilter, LogFormatter, LogHandler};
-use crate::{ActivityTypes, AllowedMentions, AppInfo, ApplicationFlags, Guild, Status, registry};
+use crate::{ActivityTypes, AllowedMentions, AppInfo, ApplicationFlags, Guild, Status, Webhook, registry};
 
 /// The keyword arguments of discord.py's constructors. `Bot` only dereferences to `Client`, so both get
 /// their own copies.
@@ -233,6 +233,12 @@ impl Client {
         let route = route!(GET "/channels/{channel_id}", channel_id);
         let raw: Box<serde_json::value::RawValue> = self.state.http.request(route).await?;
         self.state.channel_from_json(raw.get())
+    }
+
+    /// Fetches a webhook by its ID. Needs the `manage_webhooks` permission in its channel.
+    pub async fn fetch_webhook(&self, webhook_id: u64) -> Result<Webhook> {
+        let data = self.state.http.request(route!(GET "/webhooks/{webhook_id}", webhook_id)).await?;
+        Ok(Webhook::from_state(&self.state, data))
     }
 
     /// Looks up a user in the cache.

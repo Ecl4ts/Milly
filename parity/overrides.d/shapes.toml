@@ -1,0 +1,1067 @@
+# Items of discord.py that have another shape in Rust.
+
+[renamed."discord.AutoShardedClient.launch_shard"]
+rust = "discord::Client::connect"
+reason = "They are the internal steps of `connect`, which starts every shard in the order that Discord allows."
+
+[renamed."discord.AutoShardedClient.launch_shards"]
+rust = "discord::Client::connect"
+reason = "They are the internal steps of `connect`, which starts every shard in the order that Discord allows."
+
+[renamed."discord.BaseActivity"]
+rust = "discord::ActivityTypes"
+reason = "The base class only groups the kinds of activity, which in Rust is an enum of them."
+
+[renamed."discord.BaseActivity.created_at"]
+rust = "discord::ActivityTypes::created_at"
+reason = "The base class only groups the kinds of activity, which in Rust is an enum of them."
+
+[renamed."discord.CategoryChannel.clone"]
+rust = "discord::abc::GuildChannel::clone_channel"
+reason = "`clone` is taken by the `Clone` trait, which copies the handle and creates nothing on Discord."
+
+[renamed."discord.CheckboxGroupOption.from_dict"]
+rust = "discord::Message::components"
+reason = "Options are parsed by serde along with the message or modal they are in, never by hand from a dictionary."
+
+[renamed."discord.CheckboxGroupOption.to_dict"]
+rust = "discord::Component::to_dict"
+reason = "An option is only sent as a part of its component, whose `to_dict` includes it."
+
+[renamed."discord.Client.before_identify_hook"]
+rust = "discord::prelude::bot::event"
+reason = "A client is not subclassed; the hook is a function with this name and `#[bot::event]`."
+
+[renamed."discord.Client.event"]
+rust = "discord::prelude::client::event"
+reason = "Decorators are attribute macros in Rust, and an attribute cannot be a method of a value, so it lives in the `client` module of the prelude."
+
+[renamed."discord.Client.on_error"]
+rust = "discord::prelude::bot::event"
+reason = "Overriding `on_error` is done by a function with that name and `#[bot::event]`, like all other events."
+
+[renamed."discord.Client.setup_hook"]
+rust = "discord::prelude::bot::event"
+reason = "A client is not subclassed; the hook is a function with this name and `#[bot::event]`."
+
+[renamed."discord.Client.ws"]
+rust = "discord::AutoShardedClient::get_shard"
+reason = "A client always goes through the list of shards, also when there is only one, so there is no separate main websocket."
+
+[renamed."discord.DiscordException"]
+rust = "discord::Error"
+reason = "Rust has no exception hierarchy; the base class of all exceptions is the enum of all errors."
+
+[renamed."discord.ForumChannel.clone"]
+rust = "discord::abc::GuildChannel::clone_channel"
+reason = "`clone` is taken by the `Clone` trait, which copies the handle and creates nothing on Discord."
+
+[renamed."discord.ForumTag.from_data"]
+rust = "discord::ForumChannel::available_tags"
+reason = "Tags are parsed by serde as a part of their forum, never by hand from a dictionary."
+
+[renamed."discord.Interaction.extras"]
+rust = "discord::Interaction::extra"
+reason = "A dictionary of anything does not exist in Rust; one value per type is stored with `set_extra` and read with `extra`."
+
+[renamed."discord.Invite.from_gateway"]
+rust = "discord::events::InviteCreate"
+reason = "It builds an invite from the payload of an event; the crate does that itself before dispatching the event."
+
+[renamed."discord.Invite.from_incomplete"]
+rust = "discord::Client::fetch_invite"
+reason = "It builds an invite from the reply of the HTTP API; the crate does that itself when it fetches one."
+
+[renamed."discord.MediaGalleryItem.to_dict"]
+rust = "discord::Component::to_dict"
+reason = "A gallery item is only sent as a part of its component, whose `to_dict` includes it."
+
+[renamed."discord.MessageReference.with_state"]
+rust = "discord::MessageReference::from_message"
+reason = "It attaches the connection to a reference that was parsed without it; references in Rust hold plain data and need no connection."
+
+[renamed."discord.PollAnswer.from_params"]
+rust = "discord::Poll::add_answer"
+reason = "It is the internal constructor behind `add_answer`, which is the public way to make an answer."
+
+[renamed."discord.PollMedia.from_dict"]
+rust = "discord::Message::poll"
+reason = "Poll media is parsed by serde along with the message that has the poll."
+
+[renamed."discord.RadioGroupOption.from_dict"]
+rust = "discord::Message::components"
+reason = "Options are parsed by serde along with the message or modal they are in, never by hand from a dictionary."
+
+[renamed."discord.RadioGroupOption.to_dict"]
+rust = "discord::Component::to_dict"
+reason = "An option is only sent as a part of its component, whose `to_dict` includes it."
+
+[renamed."discord.SelectDefaultValue.from_dict"]
+rust = "discord::Message::components"
+reason = "Options are parsed by serde along with the message or modal they are in, never by hand from a dictionary."
+
+[renamed."discord.SelectDefaultValue.to_dict"]
+rust = "discord::Component::to_dict"
+reason = "An option is only sent as a part of its component, whose `to_dict` includes it."
+
+[renamed."discord.SelectOption.from_dict"]
+rust = "discord::Message::components"
+reason = "Options are parsed by serde along with the message or modal they are in, never by hand from a dictionary."
+
+[renamed."discord.SelectOption.to_dict"]
+rust = "discord::Component::to_dict"
+reason = "An option is only sent as a part of its component, whose `to_dict` includes it."
+
+[renamed."discord.StageChannel.clone"]
+rust = "discord::abc::GuildChannel::clone_channel"
+reason = "`clone` is taken by the `Clone` trait, which copies the handle and creates nothing on Discord."
+
+[renamed."discord.TeamMember.team"]
+rust = "discord::TeamMember::team_id"
+reason = "A member that owns its team while the team owns its members would be a reference cycle that is never freed."
+
+[renamed."discord.TextChannel.clone"]
+rust = "discord::abc::GuildChannel::clone_channel"
+reason = "`clone` is taken by the `Clone` trait, which copies the handle and creates nothing on Discord."
+
+[renamed."discord.UnfurledMediaItem.to_dict"]
+rust = "discord::Component::to_dict"
+reason = "A media item is only sent as a part of its component, whose `to_dict` includes it."
+
+[renamed."discord.VoiceChannel.clone"]
+rust = "discord::abc::GuildChannel::clone_channel"
+reason = "`clone` is taken by the `Clone` trait, which copies the handle and creates nothing on Discord."
+
+[renamed."discord.Webhook.from_state"]
+rust = "discord::Client::fetch_webhook"
+reason = "It builds a webhook from the reply of the HTTP API and the connection; the crate does that itself in every method that gives webhooks."
+
+[renamed."discord.abc.GuildChannel.clone"]
+rust = "discord::abc::GuildChannel::clone_channel"
+reason = "`clone` is taken by the `Clone` trait, which copies the handle and creates nothing on Discord."
+
+[renamed."discord.abc.GuildChannel.create_invite"]
+rust = "discord::GuildChannel::create_invite"
+reason = "It is a method of each channel type and of the enum of all of them instead of the trait, so it works without importing the trait."
+
+[renamed."discord.abc.GuildChannel.created_at"]
+rust = "discord::abc::Snowflake::created_at"
+reason = "Everything with an ID gets it from the `Snowflake` trait, which `abc::GuildChannel` requires."
+
+[renamed."discord.abc.GuildChannel.invites"]
+rust = "discord::GuildChannel::invites"
+reason = "It is a method of each channel type and of the enum of all of them instead of the trait, so it works without importing the trait."
+
+[renamed."discord.app_commands.Choice.from_dict"]
+rust = "discord::app_commands::AppCommand::options"
+reason = "Choices are parsed by serde as a part of the options of a fetched command."
+
+[renamed."discord.app_commands.Choice.get_translated_payload"]
+rust = "discord::app_commands::CommandTree::sync"
+reason = "Translation needs the tree, so one call on the tree gives the payload with every translation in it instead of one method per object."
+
+[renamed."discord.app_commands.Choice.get_translated_payload_for_locale"]
+rust = "discord::app_commands::CommandTree::sync"
+reason = "Translation needs the tree, so one call on the tree gives the payload with every translation in it instead of one method per object."
+
+[renamed."discord.app_commands.Command.get_translated_payload"]
+rust = "discord::app_commands::CommandTree::sync"
+reason = "Translation needs the tree, so one call on the tree gives the payload with every translation in it instead of one method per object."
+
+[renamed."discord.app_commands.Command.to_dict"]
+rust = "discord::app_commands::AnyCommand::to_dict"
+reason = "What a tree stores is the enum of all kinds of command, and the conversion is a method of that enum."
+
+[renamed."discord.app_commands.CommandTree.command"]
+rust = "discord::prelude::bot::tree::command"
+reason = "Decorators are attribute macros in Rust, and an attribute cannot be a method of a value, so it lives in the `bot` module of the prelude."
+
+[renamed."discord.app_commands.CommandTree.context_menu"]
+rust = "discord::prelude::bot::tree::context_menu"
+reason = "Decorators are attribute macros in Rust, and an attribute cannot be a method of a value, so it lives in the `bot` module of the prelude."
+
+[renamed."discord.app_commands.CommandTree.on_error"]
+rust = "discord::app_commands::CommandTree::error"
+reason = "A tree is not subclassed, so the handler is a closure or function given to it."
+
+[renamed."discord.app_commands.ContextMenu.get_translated_payload"]
+rust = "discord::app_commands::CommandTree::sync"
+reason = "Translation needs the tree, so one call on the tree gives the payload with every translation in it instead of one method per object."
+
+[renamed."discord.app_commands.ContextMenu.to_dict"]
+rust = "discord::app_commands::AnyCommand::to_dict"
+reason = "What a tree stores is the enum of all kinds of command, and the conversion is a method of that enum."
+
+[renamed."discord.app_commands.Group.command"]
+rust = "discord::prelude::bot::tree::command"
+reason = "Decorators are attribute macros in Rust, and an attribute cannot be a method of a value, so it lives in the `bot` module of the prelude."
+
+[renamed."discord.app_commands.Group.get_translated_payload"]
+rust = "discord::app_commands::CommandTree::sync"
+reason = "Translation needs the tree, so one call on the tree gives the payload with every translation in it instead of one method per object."
+
+[renamed."discord.app_commands.Group.interaction_check"]
+rust = "discord::app_commands::Group::set_interaction_check"
+reason = "A group is not subclassed, so the check is a closure or function given to it."
+
+[renamed."discord.app_commands.Group.on_error"]
+rust = "discord::app_commands::Group::error"
+reason = "A group is not subclassed, so the handler is a closure or function given to it."
+
+[renamed."discord.app_commands.Group.to_dict"]
+rust = "discord::app_commands::AnyCommand::to_dict"
+reason = "What a tree stores is the enum of all kinds of command, and the conversion is a method of that enum."
+
+[renamed."discord.app_commands.TranslationContextTypes"]
+rust = "discord::app_commands::TranslationContextData"
+reason = "The union of all context types is an enum in Rust."
+
+[renamed."discord.ext.commands.AutoShardedBot.check"]
+rust = "discord::prelude::bot::check"
+reason = "Decorators are attribute macros in Rust, and an attribute cannot be a method of a value, so it lives in the `bot` module of the prelude."
+
+[renamed."discord.ext.commands.AutoShardedBot.check_once"]
+rust = "discord::prelude::bot::check_once"
+reason = "Decorators are attribute macros in Rust, and an attribute cannot be a method of a value, so it lives in the `bot` module of the prelude."
+
+[renamed."discord.ext.commands.AutoShardedBot.hybrid_command"]
+rust = "discord::prelude::bot::hybrid_command"
+reason = "Decorators are attribute macros in Rust, and an attribute cannot be a method of a value, so it lives in the `bot` module of the prelude."
+
+[renamed."discord.ext.commands.AutoShardedBot.hybrid_group"]
+rust = "discord::prelude::bot::hybrid_group"
+reason = "Decorators are attribute macros in Rust, and an attribute cannot be a method of a value, so it lives in the `bot` module of the prelude."
+
+[renamed."discord.ext.commands.AutoShardedBot.listen"]
+rust = "discord::prelude::bot::listen"
+reason = "Decorators are attribute macros in Rust, and an attribute cannot be a method of a value, so it lives in the `bot` module of the prelude."
+
+[renamed."discord.ext.commands.AutoShardedBot.on_command_error"]
+rust = "discord::events::CommandError"
+reason = "Overriding `on_command_error` is done by a function with that name and `#[bot::event]`, like all other events."
+
+[renamed."discord.ext.commands.AutoShardedBot.on_message"]
+rust = "discord::ext::commands::Bot::process_commands"
+reason = "A bot is not subclassed; the default handler calls `process_commands`, and a function named `on_message` with `#[bot::event]` replaces it."
+
+[renamed."discord.ext.commands.BadColorArgument"]
+rust = "discord::ext::commands::BadArgument::BadColourArgument"
+reason = "An enum has one name per variant, so there is only the spelling of the class that discord.py defines."
+
+[renamed."discord.ext.commands.Bot.check"]
+rust = "discord::prelude::bot::check"
+reason = "Decorators are attribute macros in Rust, and an attribute cannot be a method of a value, so it lives in the `bot` module of the prelude."
+
+[renamed."discord.ext.commands.Bot.check_once"]
+rust = "discord::prelude::bot::check_once"
+reason = "Decorators are attribute macros in Rust, and an attribute cannot be a method of a value, so it lives in the `bot` module of the prelude."
+
+[renamed."discord.ext.commands.Bot.command_prefix"]
+rust = "discord::ext::commands::Bot::set_command_prefix"
+reason = "The prefix can be a closure, which has no type a caller could name, so it can be replaced but not read back."
+
+[renamed."discord.ext.commands.Bot.hybrid_command"]
+rust = "discord::prelude::bot::hybrid_command"
+reason = "Decorators are attribute macros in Rust, and an attribute cannot be a method of a value, so it lives in the `bot` module of the prelude."
+
+[renamed."discord.ext.commands.Bot.hybrid_group"]
+rust = "discord::prelude::bot::hybrid_group"
+reason = "Decorators are attribute macros in Rust, and an attribute cannot be a method of a value, so it lives in the `bot` module of the prelude."
+
+[renamed."discord.ext.commands.Bot.listen"]
+rust = "discord::prelude::bot::listen"
+reason = "Decorators are attribute macros in Rust, and an attribute cannot be a method of a value, so it lives in the `bot` module of the prelude."
+
+[renamed."discord.ext.commands.Bot.on_command_error"]
+rust = "discord::events::CommandError"
+reason = "Overriding `on_command_error` is done by a function with that name and `#[bot::event]`, like all other events."
+
+[renamed."discord.ext.commands.Bot.on_message"]
+rust = "discord::ext::commands::Bot::process_commands"
+reason = "A bot is not subclassed; the default handler calls `process_commands`, and a function named `on_message` with `#[bot::event]` replaces it."
+
+[renamed."discord.ext.commands.Bot.tree_cls"]
+rust = "discord::ext::commands::Bot::tree"
+reason = "A tree is not subclassed; its hooks are set on the tree of the bot itself."
+
+[renamed."discord.ext.commands.CheckAnyFailure.checks"]
+rust = "discord::ext::commands::CheckFailure::CheckAnyFailure"
+reason = "The check functions are closures without an identity a user could compare, so only their errors are kept."
+
+[renamed."discord.ext.commands.Cog.app_command"]
+rust = "discord::ext::commands::AnyCog::app_command"
+reason = "A `Cog` in Rust is a trait that the user implements; what the library adds to a cog is on the handle that `Bot::get_cog` gives."
+
+[renamed."discord.ext.commands.Cog.description"]
+rust = "discord::ext::commands::AnyCog::description"
+reason = "A `Cog` in Rust is a trait that the user implements; what the library adds to a cog is on the handle that `Bot::get_cog` gives."
+
+[renamed."discord.ext.commands.Cog.get_app_commands"]
+rust = "discord::ext::commands::AnyCog::get_app_commands"
+reason = "A `Cog` in Rust is a trait that the user implements; what the library adds to a cog is on the handle that `Bot::get_cog` gives."
+
+[renamed."discord.ext.commands.Cog.get_commands"]
+rust = "discord::ext::commands::AnyCog::get_commands"
+reason = "A `Cog` in Rust is a trait that the user implements; what the library adds to a cog is on the handle that `Bot::get_cog` gives."
+
+[renamed."discord.ext.commands.Cog.get_listeners"]
+rust = "discord::ext::commands::AnyCog::get_listeners"
+reason = "A `Cog` in Rust is a trait that the user implements; what the library adds to a cog is on the handle that `Bot::get_cog` gives."
+
+[renamed."discord.ext.commands.Cog.listener"]
+rust = "discord::ext::commands::listener"
+reason = "Decorators are attribute macros in Rust, and an attribute cannot be a member of a trait."
+
+[renamed."discord.ext.commands.Cog.qualified_name"]
+rust = "discord::ext::commands::AnyCog::qualified_name"
+reason = "A `Cog` in Rust is a trait that the user implements; what the library adds to a cog is on the handle that `Bot::get_cog` gives."
+
+[renamed."discord.ext.commands.Cog.walk_app_commands"]
+rust = "discord::ext::commands::AnyCog::walk_app_commands"
+reason = "A `Cog` in Rust is a trait that the user implements; what the library adds to a cog is on the handle that `Bot::get_cog` gives."
+
+[renamed."discord.ext.commands.Cog.walk_commands"]
+rust = "discord::ext::commands::AnyCog::walk_commands"
+reason = "A `Cog` in Rust is a trait that the user implements; what the library adds to a cog is on the handle that `Bot::get_cog` gives."
+
+[renamed."discord.ext.commands.CogMeta"]
+rust = "discord::ext::commands::cog"
+reason = "Rust has no metaclasses; what discord.py reads from the class keywords is an argument of the `#[commands::cog]` attribute."
+
+[renamed."discord.ext.commands.CogMeta.command_attrs"]
+rust = "discord::ext::commands::cog"
+reason = "Rust has no metaclasses; what discord.py reads from the class keywords is an argument of the `#[commands::cog]` attribute."
+
+[renamed."discord.ext.commands.CogMeta.description"]
+rust = "discord::ext::commands::cog"
+reason = "Rust has no metaclasses; what discord.py reads from the class keywords is an argument of the `#[commands::cog]` attribute."
+
+[renamed."discord.ext.commands.CogMeta.group_auto_locale_strings"]
+rust = "discord::ext::commands::group_cog"
+reason = "Rust has no metaclasses; what discord.py reads from the class keywords is an argument of the `#[commands::cog]` attribute."
+
+[renamed."discord.ext.commands.CogMeta.group_description"]
+rust = "discord::ext::commands::group_cog"
+reason = "Rust has no metaclasses; what discord.py reads from the class keywords is an argument of the `#[commands::cog]` attribute."
+
+[renamed."discord.ext.commands.CogMeta.group_extras"]
+rust = "discord::ext::commands::group_cog"
+reason = "Rust has no metaclasses; what discord.py reads from the class keywords is an argument of the `#[commands::cog]` attribute."
+
+[renamed."discord.ext.commands.CogMeta.group_name"]
+rust = "discord::ext::commands::group_cog"
+reason = "Rust has no metaclasses; what discord.py reads from the class keywords is an argument of the `#[commands::cog]` attribute."
+
+[renamed."discord.ext.commands.CogMeta.group_nsfw"]
+rust = "discord::ext::commands::group_cog"
+reason = "Rust has no metaclasses; what discord.py reads from the class keywords is an argument of the `#[commands::cog]` attribute."
+
+[renamed."discord.ext.commands.CogMeta.name"]
+rust = "discord::ext::commands::cog"
+reason = "Rust has no metaclasses; what discord.py reads from the class keywords is an argument of the `#[commands::cog]` attribute."
+
+[renamed."discord.ext.commands.CogMeta.qualified_name"]
+rust = "discord::ext::commands::cog"
+reason = "Rust has no metaclasses; what discord.py reads from the class keywords is an argument of the `#[commands::cog]` attribute."
+
+[renamed."discord.ext.commands.Command.dispatch_error"]
+rust = "discord::ext::commands::Command::invoke"
+reason = "It is an internal step of running a command, which passes errors to the handlers itself."
+
+[renamed."discord.ext.commands.Command.invoked_subcommand"]
+rust = "discord::ext::commands::Context::invoked_subcommand"
+reason = "In discord.py it is never set on the command; the value is on the context there as well."
+
+[renamed."discord.ext.commands.Command.prepare"]
+rust = "discord::ext::commands::Command::invoke"
+reason = "It is an internal step of running a command: checks, cooldowns and argument parsing, in the same order."
+
+[renamed."discord.ext.commands.Command.transform"]
+rust = "discord::ext::commands::Converter::convert"
+reason = "It converts one argument with the converter of the parameter, which in Rust is the implementation of `Converter` for its type."
+
+[renamed."discord.ext.commands.Command.update"]
+rust = "discord::ext::commands::Command::set_enabled"
+reason = "There are no keyword dictionaries in Rust; each option that can change has a method starting with `set_`."
+
+[renamed."discord.ext.commands.Context.args"]
+rust = "discord::ext::commands::Context::argument"
+reason = "The arguments have different types, so they are read one at a time by name and type instead of from a list."
+
+[renamed."discord.ext.commands.Context.kwargs"]
+rust = "discord::ext::commands::Context::argument"
+reason = "The arguments have different types, so they are read one at a time by name and type instead of from a list."
+
+[renamed."discord.ext.commands.CooldownMapping.valid"]
+rust = "discord::ext::commands::CooldownMapping::cooldown"
+reason = "A mapping without any cooldown cannot be made in Rust, so instead of a flag there is the cooldown itself."
+
+[renamed."discord.ext.commands.DynamicCooldownMapping"]
+rust = "discord::ext::commands::CooldownMapping::dynamic"
+reason = "One type covers fixed and dynamic cooldowns; `dynamic` makes the kind that asks a function for the cooldown."
+
+[renamed."discord.ext.commands.DynamicCooldownMapping.copy"]
+rust = "discord::ext::commands::CooldownMapping::copy"
+reason = "One type covers fixed and dynamic cooldowns; `dynamic` makes the kind that asks a function for the cooldown."
+
+[renamed."discord.ext.commands.DynamicCooldownMapping.create_bucket"]
+rust = "discord::ext::commands::CooldownMapping::create_bucket"
+reason = "One type covers fixed and dynamic cooldowns; `dynamic` makes the kind that asks a function for the cooldown."
+
+[renamed."discord.ext.commands.DynamicCooldownMapping.valid"]
+rust = "discord::ext::commands::CooldownMapping::dynamic"
+reason = "One type covers fixed and dynamic cooldowns; `dynamic` makes the kind that asks a function for the cooldown."
+
+[renamed."discord.ext.commands.ExtensionError.name"]
+rust = "discord::ext::commands::ExtensionError"
+reason = "Every variant of the enum has its own `name` field, as a field cannot be on the enum itself."
+
+[renamed."discord.ext.commands.Flag.cast_to_dict"]
+rust = "discord::ext::commands::FlagValue"
+reason = "Whether the values become a dictionary follows from the type of the field, for which `FlagValue` is implemented."
+
+[renamed."discord.ext.commands.Flag.default"]
+rust = "discord::ext::commands::FlagConverter"
+reason = "Defaults of different types cannot share one field; they are written as `#[flag(default = ...)]` and applied by the derived code."
+
+[renamed."discord.ext.commands.FlagConverter.convert"]
+rust = "discord::ext::commands::Converter::convert"
+reason = "`FlagConverter` requires the `Converter` trait, which is where the method is."
+
+[renamed."discord.ext.commands.GroupCog"]
+rust = "discord::ext::commands::group_cog"
+reason = "A cog is marked with an attribute instead of a base class, and `#[commands::group_cog]` makes it a group too."
+
+[renamed."discord.ext.commands.GroupMixin.command"]
+rust = "discord::prelude::bot::command"
+reason = "Decorators are attribute macros in Rust, and an attribute cannot be a method of a value, so it lives in the `bot` module of the prelude."
+
+[renamed."discord.ext.commands.GroupMixin.group"]
+rust = "discord::prelude::bot::group"
+reason = "Decorators are attribute macros in Rust, and an attribute cannot be a method of a value, so it lives in the `bot` module of the prelude."
+
+[renamed."discord.ext.commands.HelpCommand.add_check"]
+rust = "discord::ext::commands::AnyHelpCommand::add_check"
+reason = "`HelpCommand` is a trait that the user implements; what the library adds is on the handle of the installed help command."
+
+[renamed."discord.ext.commands.HelpCommand.cog"]
+rust = "discord::ext::commands::AnyHelpCommand::cog"
+reason = "`HelpCommand` is a trait that the user implements; what the library adds is on the handle of the installed help command."
+
+[renamed."discord.ext.commands.HelpCommand.command_attrs"]
+rust = "discord::ext::commands::BaseHelpCommand::command_attrs"
+reason = "`HelpCommand` is a trait and has no fields; the options are in the struct that each help command contains."
+
+[renamed."discord.ext.commands.HelpCommand.remove_check"]
+rust = "discord::ext::commands::AnyHelpCommand::remove_check"
+reason = "`HelpCommand` is a trait that the user implements; what the library adds is on the handle of the installed help command."
+
+[renamed."discord.ext.commands.HelpCommand.show_hidden"]
+rust = "discord::ext::commands::BaseHelpCommand::show_hidden"
+reason = "`HelpCommand` is a trait and has no fields; the options are in the struct that each help command contains."
+
+[renamed."discord.ext.commands.HelpCommand.verify_checks"]
+rust = "discord::ext::commands::BaseHelpCommand::verify_checks"
+reason = "`HelpCommand` is a trait and has no fields; the options are in the struct that each help command contains."
+
+[renamed."discord.ext.commands.HybridCommand"]
+rust = "discord::ext::commands::Command"
+reason = "One type covers prefix and hybrid commands; `is_hybrid` tells them apart."
+
+[renamed."discord.ext.commands.HybridCommand.autocomplete"]
+rust = "discord::ext::commands::Command::autocomplete"
+reason = "One type covers prefix and hybrid commands; `is_hybrid` tells them apart."
+
+[renamed."discord.ext.commands.HybridCommand.can_run"]
+rust = "discord::ext::commands::Command::can_run"
+reason = "One type covers prefix and hybrid commands; `is_hybrid` tells them apart."
+
+[renamed."discord.ext.commands.HybridCommand.cog"]
+rust = "discord::ext::commands::Command::cog"
+reason = "One type covers prefix and hybrid commands; `is_hybrid` tells them apart."
+
+[renamed."discord.ext.commands.HybridGroup"]
+rust = "discord::ext::commands::Group"
+reason = "One type covers prefix and hybrid commands; `is_hybrid` tells them apart."
+
+[renamed."discord.ext.commands.HybridGroup.add_command"]
+rust = "discord::ext::commands::GroupMixin::add_command"
+reason = "One type covers prefix and hybrid commands; `is_hybrid` tells them apart."
+
+[renamed."discord.ext.commands.HybridGroup.autocomplete"]
+rust = "discord::ext::commands::Command::autocomplete"
+reason = "One type covers prefix and hybrid commands; `is_hybrid` tells them apart."
+
+[renamed."discord.ext.commands.HybridGroup.can_run"]
+rust = "discord::ext::commands::Command::can_run"
+reason = "One type covers prefix and hybrid commands; `is_hybrid` tells them apart."
+
+[renamed."discord.ext.commands.HybridGroup.cog"]
+rust = "discord::ext::commands::Command::cog"
+reason = "One type covers prefix and hybrid commands; `is_hybrid` tells them apart."
+
+[renamed."discord.ext.commands.HybridGroup.command"]
+rust = "discord::prelude::bot::hybrid_command"
+reason = "Decorators are attribute macros in Rust, and an attribute cannot be a method of a value, so it lives in the `bot` module of the prelude."
+
+[renamed."discord.ext.commands.HybridGroup.fallback"]
+rust = "discord::ext::commands::Command::fallback"
+reason = "One type covers prefix and hybrid commands; `is_hybrid` tells them apart."
+
+[renamed."discord.ext.commands.HybridGroup.fallback_locale"]
+rust = "discord::ext::commands::Command::fallback"
+reason = "The name and its translation key are one value, a `locale_str`, instead of two attributes."
+
+[renamed."discord.ext.commands.HybridGroup.group"]
+rust = "discord::prelude::bot::hybrid_group"
+reason = "Decorators are attribute macros in Rust, and an attribute cannot be a method of a value, so it lives in the `bot` module of the prelude."
+
+[renamed."discord.ext.commands.HybridGroup.remove_command"]
+rust = "discord::ext::commands::GroupMixin::remove_command"
+reason = "One type covers prefix and hybrid commands; `is_hybrid` tells them apart."
+
+[renamed."discord.ext.commands.IDConverter"]
+rust = "discord::ext::commands::Converter"
+reason = "It is an empty base class that shares one regular expression between converters; `Converter` is implemented for each model directly."
+
+[renamed."discord.ext.commands.MaxConcurrency.release"]
+rust = "discord::ext::commands::ConcurrencySlot"
+reason = "The slot is given back when the value from `acquire` is dropped, so it cannot be forgotten."
+
+[renamed."discord.ext.commands.MemberConverter.query_member_by_id"]
+rust = "discord::Guild::query_members"
+reason = "They are the internal steps of the converter for members that are not cached; the converter for `Member` does the same query."
+
+[renamed."discord.ext.commands.MemberConverter.query_member_named"]
+rust = "discord::Guild::query_members"
+reason = "They are the internal steps of the converter for members that are not cached; the converter for `Member` does the same query."
+
+[renamed."discord.ext.commands.Parameter.annotation"]
+rust = "discord::ext::commands::Parameter::type_"
+reason = "Types are not values in Rust; `type_` describes the type of the parameter."
+
+[renamed."discord.ext.commands.Parameter.converter"]
+rust = "discord::ext::commands::Parameter::type_"
+reason = "The converter follows from the type of the parameter, which `type_` describes."
+
+[renamed."discord.ext.commands.Parameter.get_default"]
+rust = "discord::ext::commands::ContextDefault::get"
+reason = "Defaults of different types cannot be read through one method; a computed default implements `ContextDefault`."
+
+[renamed."discord.ext.commands.clean_content.escape_markdown"]
+rust = "discord::ext::commands::clean_content"
+reason = "A parameter can only name a type, so the options are the const parameters of the type."
+
+[renamed."discord.ext.commands.clean_content.fix_channel_mentions"]
+rust = "discord::ext::commands::clean_content"
+reason = "A parameter can only name a type, so the options are the const parameters of the type."
+
+[renamed."discord.ext.commands.clean_content.remove_markdown"]
+rust = "discord::ext::commands::clean_content"
+reason = "A parameter can only name a type, so the options are the const parameters of the type."
+
+[renamed."discord.ext.commands.clean_content.use_nicknames"]
+rust = "discord::ext::commands::clean_content"
+reason = "A parameter can only name a type, so the options are the const parameters of the type."
+
+[renamed."discord.ext.commands.flag"]
+rust = "discord::ext::commands::FlagConverter"
+reason = "The options of a flag are written as `#[flag(...)]` on the field, which the derive macro reads."
+
+[renamed."discord.ext.commands.param"]
+rust = "discord::ext::commands::Parameter"
+reason = "Rust has no default arguments to hold it; the options are attributes on the parameter, such as `#[default(...)]` and `#[description = \"...\"]`."
+
+[renamed."discord.ext.commands.parameter"]
+rust = "discord::ext::commands::Parameter"
+reason = "Rust has no default arguments to hold it; the options are attributes on the parameter, such as `#[default(...)]` and `#[description = \"...\"]`."
+
+[renamed."discord.ui.ActionRow.button"]
+rust = "discord::ui::button"
+reason = "Decorators are attribute macros in Rust, and an attribute cannot be a method of a value; `parent` puts the item in a row."
+
+[renamed."discord.ui.ActionRow.from_component"]
+rust = "discord::ui::FromItem::from_item"
+reason = "Items are found again by their type, with `FromItem`, after `View::from_message` has built them from the components."
+
+[renamed."discord.ui.ActionRow.select"]
+rust = "discord::ui::select"
+reason = "Decorators are attribute macros in Rust, and an attribute cannot be a method of a value; `parent` puts the item in a row."
+
+[renamed."discord.ui.ActionRow.type"]
+rust = "discord::ui::Item::type_"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.ActionRow.width"]
+rust = "discord::ui::Item::width"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.Button.from_component"]
+rust = "discord::ui::FromItem::from_item"
+reason = "Items are found again by their type, with `FromItem`, after `View::from_message` has built them from the components."
+
+[renamed."discord.ui.Button.is_dispatchable"]
+rust = "discord::ui::Item::is_dispatchable"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.Button.is_persistent"]
+rust = "discord::ui::Item::is_persistent"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.Button.to_component_dict"]
+rust = "discord::ui::Item::to_component_dict"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.Button.type"]
+rust = "discord::ui::Item::type_"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.ChannelSelect.from_component"]
+rust = "discord::ui::FromItem::from_item"
+reason = "Items are found again by their type, with `FromItem`, after `View::from_message` has built them from the components."
+
+[renamed."discord.ui.ChannelSelect.is_dispatchable"]
+rust = "discord::ui::Item::is_dispatchable"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.ChannelSelect.to_component_dict"]
+rust = "discord::ui::Item::to_component_dict"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.ChannelSelect.type"]
+rust = "discord::ui::Item::type_"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.ChannelSelect.width"]
+rust = "discord::ui::Item::width"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.Checkbox.from_component"]
+rust = "discord::ui::FromItem::from_item"
+reason = "Items are found again by their type, with `FromItem`, after `View::from_message` has built them from the components."
+
+[renamed."discord.ui.Checkbox.is_dispatchable"]
+rust = "discord::ui::Item::is_dispatchable"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.Checkbox.to_component_dict"]
+rust = "discord::ui::Item::to_component_dict"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.Checkbox.type"]
+rust = "discord::ui::Item::type_"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.Checkbox.width"]
+rust = "discord::ui::Item::width"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.CheckboxGroup.from_component"]
+rust = "discord::ui::FromItem::from_item"
+reason = "Items are found again by their type, with `FromItem`, after `View::from_message` has built them from the components."
+
+[renamed."discord.ui.CheckboxGroup.is_dispatchable"]
+rust = "discord::ui::Item::is_dispatchable"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.CheckboxGroup.to_component_dict"]
+rust = "discord::ui::Item::to_component_dict"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.CheckboxGroup.type"]
+rust = "discord::ui::Item::type_"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.CheckboxGroup.width"]
+rust = "discord::ui::Item::width"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.Container.from_component"]
+rust = "discord::ui::FromItem::from_item"
+reason = "Items are found again by their type, with `FromItem`, after `View::from_message` has built them from the components."
+
+[renamed."discord.ui.Container.to_components"]
+rust = "discord::ui::Item::to_component_dict"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.Container.type"]
+rust = "discord::ui::Item::type_"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.Container.width"]
+rust = "discord::ui::Item::width"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.DynamicItem.custom_id"]
+rust = "discord::ui::Item::custom_id"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.DynamicItem.from_component"]
+rust = "discord::ui::FromItem::from_item"
+reason = "Items are found again by their type, with `FromItem`, after `View::from_message` has built them from the components."
+
+[renamed."discord.ui.DynamicItem.is_dispatchable"]
+rust = "discord::ui::Item::is_dispatchable"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.DynamicItem.is_persistent"]
+rust = "discord::ui::Item::is_persistent"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.DynamicItem.row"]
+rust = "discord::ui::Item::row"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.DynamicItem.template"]
+rust = "discord::ui::DynamicItem::TEMPLATE"
+reason = "The template is a constant of the trait instead of an argument of the class."
+
+[renamed."discord.ui.DynamicItem.to_component_dict"]
+rust = "discord::ui::Item::to_component_dict"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.DynamicItem.type"]
+rust = "discord::ui::Item::type_"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.DynamicItem.width"]
+rust = "discord::ui::Item::width"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.File.from_component"]
+rust = "discord::ui::FromItem::from_item"
+reason = "Items are found again by their type, with `FromItem`, after `View::from_message` has built them from the components."
+
+[renamed."discord.ui.File.to_component_dict"]
+rust = "discord::ui::Item::to_component_dict"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.File.type"]
+rust = "discord::ui::Item::type_"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.File.width"]
+rust = "discord::ui::Item::width"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.FileUpload.from_component"]
+rust = "discord::ui::FromItem::from_item"
+reason = "Items are found again by their type, with `FromItem`, after `View::from_message` has built them from the components."
+
+[renamed."discord.ui.FileUpload.is_dispatchable"]
+rust = "discord::ui::Item::is_dispatchable"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.FileUpload.to_component_dict"]
+rust = "discord::ui::Item::to_component_dict"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.FileUpload.type"]
+rust = "discord::ui::Item::type_"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.FileUpload.width"]
+rust = "discord::ui::Item::width"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.Item.from_component"]
+rust = "discord::ui::FromItem::from_item"
+reason = "Items are found again by their type, with `FromItem`, after `View::from_message` has built them from the components."
+
+[renamed."discord.ui.Item.interaction_check"]
+rust = "discord::ui::Button::interaction_check"
+reason = "Items are not subclassed; each item that can be used takes the check as a closure."
+
+[renamed."discord.ui.Label.from_component"]
+rust = "discord::ui::FromItem::from_item"
+reason = "Items are found again by their type, with `FromItem`, after `View::from_message` has built them from the components."
+
+[renamed."discord.ui.Label.is_dispatchable"]
+rust = "discord::ui::Item::is_dispatchable"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.Label.to_component_dict"]
+rust = "discord::ui::Item::to_component_dict"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.Label.type"]
+rust = "discord::ui::Item::type_"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.Label.width"]
+rust = "discord::ui::Item::width"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.LayoutView.interaction_check"]
+rust = "discord::ui::ViewState::interaction_check"
+reason = "The methods that a subclass overrides are the methods of the `ViewState` trait, which the struct with the state of the view implements."
+
+[renamed."discord.ui.LayoutView.on_error"]
+rust = "discord::ui::ViewState::on_error"
+reason = "The methods that a subclass overrides are the methods of the `ViewState` trait, which the struct with the state of the view implements."
+
+[renamed."discord.ui.LayoutView.on_timeout"]
+rust = "discord::ui::ViewState::on_timeout"
+reason = "The methods that a subclass overrides are the methods of the `ViewState` trait, which the struct with the state of the view implements."
+
+[renamed."discord.ui.MediaGallery.from_component"]
+rust = "discord::ui::FromItem::from_item"
+reason = "Items are found again by their type, with `FromItem`, after `View::from_message` has built them from the components."
+
+[renamed."discord.ui.MediaGallery.to_component_dict"]
+rust = "discord::ui::Item::to_component_dict"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.MediaGallery.type"]
+rust = "discord::ui::Item::type_"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.MediaGallery.width"]
+rust = "discord::ui::Item::width"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.MentionableSelect.from_component"]
+rust = "discord::ui::FromItem::from_item"
+reason = "Items are found again by their type, with `FromItem`, after `View::from_message` has built them from the components."
+
+[renamed."discord.ui.MentionableSelect.is_dispatchable"]
+rust = "discord::ui::Item::is_dispatchable"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.MentionableSelect.to_component_dict"]
+rust = "discord::ui::Item::to_component_dict"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.MentionableSelect.type"]
+rust = "discord::ui::Item::type_"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.MentionableSelect.width"]
+rust = "discord::ui::Item::width"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.Modal.interaction_check"]
+rust = "discord::ui::ViewState::interaction_check"
+reason = "The methods that a subclass overrides are the methods of the `ViewState` trait, which the struct with the state of the view implements."
+
+[renamed."discord.ui.Modal.on_error"]
+rust = "discord::ui::ViewState::on_error"
+reason = "The methods that a subclass overrides are the methods of the `ViewState` trait, which the struct with the state of the view implements."
+
+[renamed."discord.ui.Modal.on_submit"]
+rust = "discord::ui::ViewState::on_submit"
+reason = "The methods that a subclass overrides are the methods of the `ViewState` trait, which the struct with the state of the view implements."
+
+[renamed."discord.ui.Modal.on_timeout"]
+rust = "discord::ui::ViewState::on_timeout"
+reason = "The methods that a subclass overrides are the methods of the `ViewState` trait, which the struct with the state of the view implements."
+
+[renamed."discord.ui.RadioGroup.from_component"]
+rust = "discord::ui::FromItem::from_item"
+reason = "Items are found again by their type, with `FromItem`, after `View::from_message` has built them from the components."
+
+[renamed."discord.ui.RadioGroup.is_dispatchable"]
+rust = "discord::ui::Item::is_dispatchable"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.RadioGroup.to_component_dict"]
+rust = "discord::ui::Item::to_component_dict"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.RadioGroup.type"]
+rust = "discord::ui::Item::type_"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.RadioGroup.width"]
+rust = "discord::ui::Item::width"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.RoleSelect.from_component"]
+rust = "discord::ui::FromItem::from_item"
+reason = "Items are found again by their type, with `FromItem`, after `View::from_message` has built them from the components."
+
+[renamed."discord.ui.RoleSelect.is_dispatchable"]
+rust = "discord::ui::Item::is_dispatchable"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.RoleSelect.to_component_dict"]
+rust = "discord::ui::Item::to_component_dict"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.RoleSelect.type"]
+rust = "discord::ui::Item::type_"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.RoleSelect.width"]
+rust = "discord::ui::Item::width"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.Section.from_component"]
+rust = "discord::ui::FromItem::from_item"
+reason = "Items are found again by their type, with `FromItem`, after `View::from_message` has built them from the components."
+
+[renamed."discord.ui.Section.to_components"]
+rust = "discord::ui::Item::to_component_dict"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.Section.type"]
+rust = "discord::ui::Item::type_"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.Section.width"]
+rust = "discord::ui::Item::width"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.Select.from_component"]
+rust = "discord::ui::FromItem::from_item"
+reason = "Items are found again by their type, with `FromItem`, after `View::from_message` has built them from the components."
+
+[renamed."discord.ui.Select.is_dispatchable"]
+rust = "discord::ui::Item::is_dispatchable"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.Select.to_component_dict"]
+rust = "discord::ui::Item::to_component_dict"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.Select.type"]
+rust = "discord::ui::Item::type_"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.Select.width"]
+rust = "discord::ui::Item::width"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.Separator.from_component"]
+rust = "discord::ui::FromItem::from_item"
+reason = "Items are found again by their type, with `FromItem`, after `View::from_message` has built them from the components."
+
+[renamed."discord.ui.Separator.to_component_dict"]
+rust = "discord::ui::Item::to_component_dict"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.Separator.type"]
+rust = "discord::ui::Item::type_"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.Separator.width"]
+rust = "discord::ui::Item::width"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.TextDisplay.from_component"]
+rust = "discord::ui::FromItem::from_item"
+reason = "Items are found again by their type, with `FromItem`, after `View::from_message` has built them from the components."
+
+[renamed."discord.ui.TextDisplay.to_component_dict"]
+rust = "discord::ui::Item::to_component_dict"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.TextDisplay.type"]
+rust = "discord::ui::Item::type_"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.TextDisplay.width"]
+rust = "discord::ui::Item::width"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.TextInput.from_component"]
+rust = "discord::ui::FromItem::from_item"
+reason = "Items are found again by their type, with `FromItem`, after `View::from_message` has built them from the components."
+
+[renamed."discord.ui.TextInput.is_dispatchable"]
+rust = "discord::ui::Item::is_dispatchable"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.TextInput.to_component_dict"]
+rust = "discord::ui::Item::to_component_dict"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.TextInput.type"]
+rust = "discord::ui::Item::type_"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.TextInput.width"]
+rust = "discord::ui::Item::width"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.Thumbnail.from_component"]
+rust = "discord::ui::FromItem::from_item"
+reason = "Items are found again by their type, with `FromItem`, after `View::from_message` has built them from the components."
+
+[renamed."discord.ui.Thumbnail.to_component_dict"]
+rust = "discord::ui::Item::to_component_dict"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.Thumbnail.type"]
+rust = "discord::ui::Item::type_"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.Thumbnail.width"]
+rust = "discord::ui::Item::width"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.UserSelect.from_component"]
+rust = "discord::ui::FromItem::from_item"
+reason = "Items are found again by their type, with `FromItem`, after `View::from_message` has built them from the components."
+
+[renamed."discord.ui.UserSelect.is_dispatchable"]
+rust = "discord::ui::Item::is_dispatchable"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.UserSelect.to_component_dict"]
+rust = "discord::ui::Item::to_component_dict"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.UserSelect.type"]
+rust = "discord::ui::Item::type_"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.UserSelect.width"]
+rust = "discord::ui::Item::width"
+reason = "What all items have in common is on `ui::Item`, which every item converts to with `into_item`."
+
+[renamed."discord.ui.View.interaction_check"]
+rust = "discord::ui::ViewState::interaction_check"
+reason = "The methods that a subclass overrides are the methods of the `ViewState` trait, which the struct with the state of the view implements."
+
+[renamed."discord.ui.View.on_error"]
+rust = "discord::ui::ViewState::on_error"
+reason = "The methods that a subclass overrides are the methods of the `ViewState` trait, which the struct with the state of the view implements."
+
+[renamed."discord.ui.View.on_timeout"]
+rust = "discord::ui::ViewState::on_timeout"
+reason = "The methods that a subclass overrides are the methods of the `ViewState` trait, which the struct with the state of the view implements."
+
+[renamed."discord.version_info"]
+rust = "discord::VERSION"
+reason = "The version of a crate is one text that Cargo provides, in the semantic versioning format."
+
+[not_applicable]
+"discord.BaseActivity.to_dict" = "Payloads are read and written by serde while the request or event is handled, so there is no separate conversion step for this type to expose."
+"discord.CheckboxGroupOption.copy" = "Every handle and component implements `Clone`, the standard Rust way to copy a value; `x.clone()` makes the same copy."
+"discord.Embed.copy" = "Every handle and component implements `Clone`, the standard Rust way to copy a value; `x.clone()` makes the same copy."
+"discord.File.close" = "A `File` holds a path or bytes, not an open stream. It is opened anew for each attempt to send, so there is no stream to rewind or close."
+"discord.File.fp" = "A `File` holds a path or bytes, not an open stream. It is opened anew for each attempt to send, so there is no stream to rewind or close."
+"discord.File.reset" = "A `File` holds a path or bytes, not an open stream. It is opened anew for each attempt to send, so there is no stream to rewind or close."
+"discord.File.to_dict" = "Payloads are read and written by serde while the request or event is handled, so there is no separate conversion step for this type to expose."
+"discord.InteractionResponded.interaction" = "An error that held the interaction would keep the connection alive. The caller that gets the error already has the interaction it responded to."
+"discord.Object.type" = "It holds a Python class for isinstance checks. Rust types are not values and are checked by the compiler."
+"discord.RadioGroupOption.copy" = "Every handle and component implements `Clone`, the standard Rust way to copy a value; `x.clone()` makes the same copy."
+"discord.SelectOption.copy" = "Every handle and component implements `Clone`, the standard Rust way to copy a value; `x.clone()` makes the same copy."
+"discord.app_commands.Command.callback" = "The callback stays an ordinary Rust function with its own argument types, so it is called by its name instead of through the command."
+"discord.app_commands.ContextMenu.callback" = "The callback stays an ordinary Rust function with its own argument types, so it is called by its name instead of through the command."
+"discord.ext.commands.Command.callback" = "The callback stays an ordinary Rust function with its own argument types, so it is called by its name instead of through the command."
+"discord.ext.commands.Greedy.constructed_converter" = "It builds the text of a type annotation at run time for error messages. In Rust the type parameter of `Greedy` has that role."
+"discord.ext.commands.HelpCommand.copy" = "discord.py copies the help command for each use because it stores the context in it. In Rust the context is an argument, so one instance serves all uses."
+"discord.ext.commands.Parameter.replace" = "It comes from the inspect.Parameter class of Python and changes the signature of a function at run time. The signature of a Rust function is fixed when it is compiled."
+"discord.ui.ActionRow.copy" = "Every handle and component implements `Clone`, the standard Rust way to copy a value; `x.clone()` makes the same copy."
+"discord.ui.Button.copy" = "Every handle and component implements `Clone`, the standard Rust way to copy a value; `x.clone()` makes the same copy."
+"discord.ui.ChannelSelect.copy" = "Every handle and component implements `Clone`, the standard Rust way to copy a value; `x.clone()` makes the same copy."
+"discord.ui.Container.copy" = "Every handle and component implements `Clone`, the standard Rust way to copy a value; `x.clone()` makes the same copy."
+"discord.ui.Item.copy" = "Every handle and component implements `Clone`, the standard Rust way to copy a value; `x.clone()` makes the same copy."
+"discord.ui.MentionableSelect.copy" = "Every handle and component implements `Clone`, the standard Rust way to copy a value; `x.clone()` makes the same copy."
+"discord.ui.Modal.from_message" = "A modal is never part of a message. In discord.py the method is only inherited from the view class and has no use on a modal."
+"discord.ui.RoleSelect.copy" = "Every handle and component implements `Clone`, the standard Rust way to copy a value; `x.clone()` makes the same copy."
+"discord.ui.Select.copy" = "Every handle and component implements `Clone`, the standard Rust way to copy a value; `x.clone()` makes the same copy."
+"discord.ui.UserSelect.copy" = "Every handle and component implements `Clone`, the standard Rust way to copy a value; `x.clone()` makes the same copy."
+"discord.utils.maybe_coroutine" = "It awaits a value only if it is awaitable. Whether something is a future is known to the Rust compiler, so nothing has to be tested at run time."

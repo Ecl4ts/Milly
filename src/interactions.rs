@@ -453,6 +453,14 @@ impl Interaction {
         self.response.shared.command_failed.store(true, Ordering::Relaxed);
     }
 
+    /// The ID of the command that was used, for commands and autocompletion.
+    pub fn command_id(&self) -> Option<u64> {
+        // The `id` in the data of a component is something else.
+        let is_command =
+            matches!(self.type_, InteractionType::ApplicationCommand | InteractionType::Autocomplete);
+        self.data.as_ref().filter(|_| is_command)?.id
+    }
+
     /// Stores a value with the interaction, for example in a check. There is one value per type.
     /// Replaces the `extras` dictionary.
     pub fn set_extra<T: Send + Sync + 'static>(&self, value: T) {

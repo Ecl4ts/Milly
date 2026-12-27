@@ -314,7 +314,8 @@ impl Member {
 
 /// Presence. All of this needs the `presences` intent; without it, everyone seems to be offline.
 impl Member {
-    fn client_status(&self) -> ClientStatus {
+    /// The status on each kind of client.
+    pub fn client_status(&self) -> ClientStatus {
         self.data.presence.as_ref().map(|presence| presence.client_status).unwrap_or_default()
     }
 

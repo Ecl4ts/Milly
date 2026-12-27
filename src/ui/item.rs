@@ -286,7 +286,8 @@ impl Item {
         }
     }
 
-    pub(crate) fn to_component_dict(&self) -> Value {
+    /// Converts to Discord's JSON.
+    pub fn to_component_dict(&self) -> Value {
         let mut dict = self.read(|c| c.to_dict());
         if let Some(id) = self.id() {
             dict["id"] = id.into();

@@ -1004,6 +1004,11 @@ pub trait GroupMixin {
     #[doc(hidden)]
     fn command_table(&self) -> &CommandTable;
 
+    /// Whether the commands in it are found in any mix of upper and lower case.
+    fn case_insensitive(&self) -> bool {
+        self.command_table().is_case_insensitive()
+    }
+
     /// The group itself, unless this is a bot.
     #[doc(hidden)]
     fn as_command(&self) -> Option<&Command> {

@@ -102,8 +102,8 @@ impl Template {
     ///
     /// Fails with `ValueError` if the icon is not a PNG, JPEG, GIF or WebP image.
     #[deprecated(note = "discord.py deprecated this in version 2.6 and will remove it in a future version")]
-    pub fn create_guild(&self, name: impl Into<String>) -> CreateGuildFromTemplate {
-        CreateGuildFromTemplate::new(self.clone(), name.into())
+    pub fn create_guild(&self, name: impl Into<String>) -> CreateGuild {
+        CreateGuild::new(self.state.clone(), name.into()).code(&self.code)
     }
 
     /// Updates the template to the current state of its guild and returns the new version. Needs
@@ -145,23 +145,27 @@ impl fmt::Debug for Template {
 }
 
 builder! {
-    /// The request made by [`Template::create_guild`].
-    pub struct CreateGuildFromTemplate => Guild {
-        [template: Template, name: String]
+    /// The request made by [`Client::create_guild`] and [`Template::create_guild`].
+    pub struct CreateGuild => Guild {
+        [state: State, name: String]
         /// The icon of the guild, as the bytes of an image file.
         icon: [into] Vec<u8>,
+        /// The code of a [`Template`] to create the guild from.
+        code: [into] String,
     }
 }
 
-impl CreateGuildFromTemplate {
+impl CreateGuild {
     async fn run(self) -> Result<Guild> {
         let icon = self.icon.as_deref().map(image_to_base64_data).transpose()?;
         let mut payload = JsonMap::new();
         payload.put("name", &self.name).opt("icon", &icon);
-        let route = route!(POST "/guilds/templates/{code}", code = &self.template.code);
-        let state = &self.template.state;
-        let data: Box<RawValue> = state.http.request(route.body(payload)).await?;
-        Guild::detached(state, data.get(), None)
+        let route = match &self.code {
+            Some(code) => route!(POST "/guilds/templates/{code}", code),
+            None => route!(POST "/guilds"),
+        };
+        let data: Box<RawValue> = self.state.http.request(route.body(payload)).await?;
+        Guild::detached(&self.state, data.get(), None)
     }
 }
 
@@ -224,6 +228,15 @@ impl Guild {
 }
 
 impl Client {
+    /// Creates a guild, which the bot owns. Discord only allows this for bots in few guilds.
+    ///
+    /// The returned guild is not the one in the cache. Fails with `ValueError` if the icon is not a PNG,
+    /// JPEG, GIF or WebP image.
+    #[deprecated(note = "discord.py deprecated this in version 2.6 and will remove it in a future version")]
+    pub fn create_guild(&self, name: impl Into<String>) -> CreateGuild {
+        CreateGuild::new(self.state.clone(), name.into())
+    }
+
     /// Fetches a template by its code, its `discord.new` link or an older version of itself.
     ///
     /// Fails with `NotFound` if there is no such template.

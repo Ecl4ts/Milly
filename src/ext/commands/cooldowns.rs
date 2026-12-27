@@ -224,6 +224,11 @@ impl CooldownMapping {
         self.with_bucket(ctx, Some(ctx.timestamp()), Cooldown::reset);
     }
 
+    /// Makes a fresh cooldown for an invocation. `None` means that it has no cooldown.
+    pub fn create_bucket(&self, ctx: &Context) -> Option<Cooldown> {
+        (self.0.factory)(ctx)
+    }
+
     fn with_bucket<R>(
         &self,
         ctx: &Context,
@@ -237,7 +242,7 @@ impl CooldownMapping {
             return Some(f(bucket));
         }
         // The factory is user code, so it runs without the lock.
-        let fresh = (self.0.factory)(ctx)?;
+        let fresh = self.create_bucket(ctx)?;
         Some(f(self.0.buckets.lock().entry(key).or_insert(fresh)))
     }
 }
@@ -278,6 +283,11 @@ impl MaxConcurrency {
     /// The same limit without anything running.
     pub fn copy(&self) -> Self {
         Self { slots: Slots::default(), ..self.clone() }
+    }
+
+    /// Identifies the bucket this invocation belongs to.
+    pub fn get_key(&self, ctx: &Context) -> (u64, u64) {
+        self.per.get_key(ctx)
     }
 
     /// Takes a slot. It is given back when the result is dropped, where discord.py needs a call to

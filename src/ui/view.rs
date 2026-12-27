@@ -395,6 +395,26 @@ impl AnyView {
         self.0.core().state.lock().is_some()
     }
 
+    /// Whether the view has items that cause interactions.
+    pub fn is_dispatchable(&self) -> bool {
+        self.0.is_dispatchable()
+    }
+
+    /// Whether the view needs a message with version 2 components.
+    pub fn has_components_v2(&self) -> bool {
+        self.0.has_components_v2()
+    }
+
+    /// How many items there are in total, including those inside of others.
+    pub fn total_children_count(&self) -> usize {
+        self.0.core().walk_children().len()
+    }
+
+    /// Converts to Discord's JSON.
+    pub fn to_components(&self) -> Vec<Value> {
+        self.0.to_components()
+    }
+
     /// Whether the view can outlive a restart: no timeout, and chosen custom IDs everywhere.
     pub fn is_persistent(&self) -> bool {
         self.0.core().is_persistent()

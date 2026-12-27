@@ -45,7 +45,7 @@ fn busy_guild() -> Value {
 #[tokio::test]
 async fn properties_come_from_the_cache() {
     let world = common::world(vec![busy_guild()]).await;
-    let (guild, alice) = (world.guild(), world.member());
+    let (guild, alice): (Guild, Member) = (world.guild(), world.member());
     assert_eq!(
         guild.roles().iter().map(|r| r.name.clone()).collect::<Vec<_>>(),
         ["@everyone", "helper", "admin"]

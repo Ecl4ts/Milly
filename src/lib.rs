@@ -187,5 +187,8 @@ pub mod __private {
     pub use inventory;
 }
 
+/// Another spelling of [`ExpireBehaviour`].
+pub type ExpireBehavior = ExpireBehaviour;
+
 /// The version of this library.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
