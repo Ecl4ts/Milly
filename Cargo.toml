@@ -62,5 +62,10 @@ discord-mock = { path = "mock" }
 tokio = { version = "1.55", features = ["rt-multi-thread", "test-util"] }
 trybuild = "1.0.128"
 
+# The Rust side of bench/run.py.
+[[example]]
+name = "bench_client"
+path = "bench/client.rs"
+
 [package.metadata.docs.rs]
 all-features = true

@@ -418,6 +418,14 @@ impl Gateway {
 
     /// Sends READY, then a GUILD_CREATE for each guild.
     pub async fn ready(&mut self, guilds: &[Value]) {
+        self.send_ready(guilds).await;
+        for guild in guilds {
+            self.event("GUILD_CREATE", guild.clone()).await;
+        }
+    }
+
+    /// Sends only READY, which lists the IDs of the guilds.
+    pub async fn send_ready(&mut self, guilds: &[Value]) {
         let unavailable: Vec<_> =
             guilds.iter().map(|g| json!({ "id": g["id"], "unavailable": true })).collect();
         let ready = json!({
@@ -429,9 +437,6 @@ impl Gateway {
             "application": { "id": data::BOT_ID.to_string(), "flags": 0 },
         });
         self.event("READY", ready).await;
-        for guild in guilds {
-            self.event("GUILD_CREATE", guild.clone()).await;
-        }
     }
 
     /// The next payload from the library. Heartbeats are acknowledged and skipped. `None` means
