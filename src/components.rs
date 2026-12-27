@@ -805,7 +805,10 @@ mod tests {
         assert_eq!(SelectOption::new("Red").value, "Red");
         assert_eq!(RadioGroupOption::new("A").value("a").value, "a");
         assert!(CheckboxGroupOption::new("A").default(true).default);
-        assert_eq!(SelectDefaultValue::from_user(5), SelectDefaultValue::new(5, SelectDefaultValueType::User));
+        assert_eq!(
+            SelectDefaultValue::from_user(5),
+            SelectDefaultValue::new(5, SelectDefaultValueType::User)
+        );
         assert_eq!(SelectDefaultValue::from_role(5).type_, SelectDefaultValueType::Role);
         assert_eq!(SelectDefaultValue::from_channel(5).id, 5);
 
@@ -813,6 +816,9 @@ mod tests {
         let item = MediaGalleryItem::from(&file);
         assert_eq!(item.media.url, "attachment://SPOILER_cat.png");
         assert_eq!((item.description.as_deref(), item.spoiler), (Some("a cat"), true));
-        assert_eq!(MediaGalleryItem::new("u").description("d").spoiler(true).description.as_deref(), Some("d"));
+        assert_eq!(
+            MediaGalleryItem::new("u").description("d").spoiler(true).description.as_deref(),
+            Some("d")
+        );
     }
 }

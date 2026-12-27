@@ -113,3 +113,17 @@ Where the port had to choose, and why. Newest sections last.
 - `before_identify_hook(shard_id, initial)` is a `#[bot::event]` function, like `setup_hook`.
 - `shard_connect_timeout` also applies to reconnects. `shards()` lists the shards from launch on.
 - Ctrl+C sends a proper goodbye to Discord and waits up to 6 seconds for it.
+
+## Components, views and typing
+
+- The component models (`components.py`) are at the crate root, so `discord::Button` is a received button and
+  `ui::Button` one that you send. The prelude has `ui::Button`. A component of an unknown type is left out.
+- `channel.typing().await?` sends the indicator and gives a guard that repeats it until dropped. This replaces both
+  `await channel.typing()` and `async with channel.typing()`.
+- The rare parts of a message (poll, thread, call, activity, ...) are in one box that is only there when needed. They
+  read as normal fields.
+- `Role.members`-style lists read the live cache. `active_threads()` sets `Thread::me`.
+- Entitlement requests always send `exclude_deleted`. A voice channel effect that cannot be read is dropped with a
+  debug log. A scheduled event update keeps the creator that is already known.
+- A view callback locks the state of its view, so two callbacks of one view do not run at once. `self.stop()` works
+  inside one; waiting for the same view inside one would never end.

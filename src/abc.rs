@@ -341,7 +341,8 @@ impl Pins {
                     let request = route.query("limit", retrieve).opt_query("before", before);
                     let mut page: Page = channel.state().http.request(request).await?;
                     let limit = limit.map(|limit| limit.saturating_sub(page.items.len() as u32));
-                    let next = page.items.last().filter(|_| page.has_more).map(|pin| (Some(pin.pinned_at), limit));
+                    let next =
+                        page.items.last().filter(|_| page.has_more).map(|pin| (Some(pin.pinned_at), limit));
                     if reverse {
                         page.items.reverse();
                     }

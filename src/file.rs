@@ -144,6 +144,9 @@ mod tests {
         let hidden = || File::from_bytes("x", "SPOILER_.gitignore");
         assert_eq!(name(hidden()), ("SPOILER_.gitignore".into(), true));
         assert_eq!(name(hidden().spoiler(false)), (".gitignore".into(), false));
-        assert_eq!(name(File::from_bytes("x", ".gitignore").spoiler(true)), ("SPOILER_.gitignore".into(), true));
+        assert_eq!(
+            name(File::from_bytes("x", ".gitignore").spoiler(true)),
+            ("SPOILER_.gitignore".into(), true)
+        );
     }
 }

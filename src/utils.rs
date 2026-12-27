@@ -1010,15 +1010,19 @@ mod tests {
 
     #[test]
     fn invites_and_templates() {
-        for host in ["https://discordapp.com/invite/", "https://discord.com/invite/", "https://discord.gg/", ""] {
+        for host in
+            ["https://discordapp.com/invite/", "https://discord.com/invite/", "https://discord.gg/", ""]
+        {
             assert_eq!(resolve_invite(format!("{host}abc")).unwrap().code, "abc");
         }
         for event in [22222222, 4098, 727] {
             let invite = resolve_invite(format!("https://discord.gg/abc?event={event}")).unwrap();
             assert_eq!((invite.code.as_str(), invite.event), ("abc", Some(event)));
         }
-        for host in ["https://discordapp.com/template/", "https://discord.com/template/", "https://discord.new/", ""] {
-            assert_eq!(resolve_template(&format!("{host}foobar")), "foobar");
+        for host in
+            ["https://discordapp.com/template/", "https://discord.com/template/", "https://discord.new/", ""]
+        {
+            assert_eq!(resolve_template(format!("{host}foobar")), "foobar");
         }
     }
 
@@ -1054,7 +1058,8 @@ mod tests {
 
     #[test]
     fn oauth_urls() {
-        let url = oauth_url(5).permissions(crate::Permissions::from_value(8)).guild(7).disable_guild_select(true);
+        let url =
+            oauth_url(5).permissions(crate::Permissions::from_value(8)).guild(7).disable_guild_select(true);
         assert_eq!(
             url.to_string(),
             "https://discord.com/oauth2/authorize?client_id=5&scope=bot+applications.commands&permissions=8\

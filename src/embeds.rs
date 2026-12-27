@@ -392,7 +392,8 @@ mod tests {
 
     #[test]
     fn footer_and_author_can_be_set_and_removed() {
-        let embed = Embed::new().set_footer("text").set_author(EmbedAuthor::new("name").url("u").icon_url("i"));
+        let embed =
+            Embed::new().set_footer("text").set_author(EmbedAuthor::new("name").url("u").icon_url("i"));
         assert_eq!(embed.footer.text.as_deref(), Some("text"));
         assert_eq!(embed.footer.icon_url, None);
         let author = &embed.author;
@@ -431,7 +432,10 @@ mod tests {
     fn length_counts_what_discord_counts() {
         let embed = Embed::new().title("title").description("description").url("ignored");
         assert_eq!(embed.len(), 16);
-        assert_eq!(embed.set_footer("footer").set_author("me").add_field("four", "äöü").len(), 16 + 6 + 2 + 7);
+        assert_eq!(
+            embed.set_footer("footer").set_author("me").add_field("four", "äöü").len(),
+            16 + 6 + 2 + 7
+        );
     }
 
     #[test]

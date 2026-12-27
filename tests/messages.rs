@@ -149,7 +149,11 @@ async fn history_and_pins() {
     let pins = channel.pins().limit(None).await.unwrap();
     assert_eq!(pins[0].pinned_at.unwrap().to_rfc3339(), "2024-01-01T00:40:00+00:00");
     assert_eq!(ids(pins), backwards(41..=100));
-    assert_eq!(ids(channel.pins().limit(2).oldest_first(true).await.unwrap()).len(), 50, "the mock ignores it");
+    assert_eq!(
+        ids(channel.pins().limit(2).oldest_first(true).await.unwrap()).len(),
+        50,
+        "the mock ignores it"
+    );
 
     world.mock.on("GET", "/channels/{c}/messages/{m}", |_| Reply::json(data::message(77, "found")));
     assert_eq!(world.member().guild.id, channel.guild.id);
