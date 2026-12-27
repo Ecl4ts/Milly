@@ -420,6 +420,40 @@ pub fn commands_literal(item: TokenStream) -> TokenStream {
     derives::derive(syn::parse_macro_input!(item), derives::literal).into()
 }
 
+/// Makes an enum of types a parameter type for slash commands, like `Union[Member, Role]` in discord.py. The
+/// types are either all channels, or users, members and roles; the first that fits is used.
+///
+/// ```ignore
+/// #[derive(app_commands::Union)]
+/// enum Target {
+///     Member(Member),
+///     Role(Role),
+/// }
+/// ```
+///
+/// `commands::Union` does this too, for hybrid commands. Use one or the other.
+#[proc_macro_derive(AppUnion)]
+pub fn app_commands_union(item: TokenStream) -> TokenStream {
+    derives::app_union(syn::parse_macro_input!(item)).unwrap_or_else(syn::Error::into_compile_error).into()
+}
+
+/// Makes an enum a parameter type for slash commands: its variants are the choices, like an `enum.Enum` in
+/// discord.py. The option is a number if a variant has a number (`Apple = 1`), and text otherwise.
+///
+/// ```ignore
+/// #[derive(app_commands::Enum)]
+/// enum Fruits {
+///     Apple = 1,
+///     Banana = 2,
+/// }
+/// ```
+///
+/// `commands::Literal` does something similar and also works in prefix and hybrid commands.
+#[proc_macro_derive(AppEnum)]
+pub fn app_commands_enum(item: TokenStream) -> TokenStream {
+    derives::app_enum(syn::parse_macro_input!(item)).unwrap_or_else(syn::Error::into_compile_error).into()
+}
+
 /// Makes a struct a flag converter: its fields are given by name, in any order. The trait of the same
 /// name explains the options.
 #[proc_macro_derive(FlagConverter, attributes(flags, flag))]

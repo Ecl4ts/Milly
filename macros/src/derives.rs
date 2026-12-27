@@ -43,8 +43,22 @@ pub fn derive(input: DeriveInput, expand: fn(DeriveInput) -> Result<TokenStream>
     })
 }
 
+/// The hidden methods of a `Converter` that is also a `Transformer`, so that hybrid commands use the latter.
+fn native() -> TokenStream {
+    quote! {
+        async fn from_option(
+            __ctx: &::discord::commands::Context,
+            __given: ::discord::__private::Given,
+        ) -> ::discord::Result<Self> {
+            ::discord::__private::native_option(__ctx, __given).await
+        }
+    }
+}
+
+/// `#[derive(commands::Union)]`, for prefix commands and where possible slash commands.
 pub fn union(input: DeriveInput) -> Result<TokenStream> {
     let name = &input.ident;
+    let name_text = name.to_string();
     let mut attempts = TokenStream::new();
     let mut types = Vec::new();
     for variant in variants(&input, "Union")? {
@@ -66,9 +80,19 @@ pub fn union(input: DeriveInput) -> Result<TokenStream> {
         });
         types.push(ty);
     }
+    let transformer = union_transformer(&input, true)?;
+    let native = native();
     Ok(quote! {
+        #transformer
+
         #[automatically_derived]
         impl ::discord::commands::Converter for #name {
+            fn type_info() -> ::discord::commands::ParameterType {
+                ::discord::commands::ParameterType::new(#name_text).native::<Self>()
+            }
+
+            #native
+
             async fn convert(
                 __ctx: &::discord::commands::Context,
                 __argument: &str,
@@ -83,6 +107,133 @@ pub fn union(input: DeriveInput) -> Result<TokenStream> {
             }
         }
     })
+}
+
+/// `#[derive(app_commands::Union)]`.
+pub fn app_union(input: DeriveInput) -> Result<TokenStream> {
+    union_transformer(&input, false)
+}
+
+/// `may_fail`: whether types that do not work in slash commands are allowed, as long as the union is not used
+/// in one.
+fn union_transformer(input: &DeriveInput, may_fail: bool) -> Result<TokenStream> {
+    let name = &input.ident;
+    let (mut options, mut attempts) = (TokenStream::new(), TokenStream::new());
+    for variant in variants(input, "Union")? {
+        let ident = &variant.ident;
+        let ty = match &variant.fields {
+            Fields::Unnamed(fields) if fields.unnamed.len() == 1 => &fields.unnamed[0].ty,
+            _ => {
+                return Err(Error::new(
+                    variant.span(),
+                    "each variant of a `Union` holds one type, like `Member(Member)`",
+                ));
+            }
+        };
+        let probe = quote!(::discord::__private::Probe::<#ty>(::core::marker::PhantomData));
+        if !may_fail {
+            options.extend(quote_spanned!(ty.span()=> let _ = <#ty as ::discord::app_commands::SlashParameter>::info;));
+        }
+        options.extend(quote!(__options.push(#probe.option());));
+        attempts.extend(quote! {
+            if let ::core::result::Result::Ok(__value) = #probe.transform(__interaction, __value.clone()).await {
+                return ::core::result::Result::Ok(Self::#ident(__value));
+            }
+        });
+    }
+    Ok(quote! {
+        #[automatically_derived]
+        const _: () = {
+            #[allow(unused_imports)]
+            use ::discord::__private::NotSlash as _;
+
+            fn __option() -> ::discord::Result<(::discord::AppCommandOptionType, ::std::vec::Vec<::discord::ChannelType>)> {
+                let mut __options = ::discord::__private::UnionOptions::new();
+                #options
+                ::discord::__private::union_option(__options)
+            }
+
+            impl ::discord::app_commands::Transformer for #name {
+                type Output = Self;
+
+                fn type_() -> ::discord::AppCommandOptionType {
+                    // `validate` reports the error.
+                    __option().map_or(::discord::AppCommandOptionType::String, |__option| __option.0)
+                }
+
+                fn channel_types() -> ::std::vec::Vec<::discord::ChannelType> {
+                    __option().map_or_else(|_| ::std::vec::Vec::new(), |__option| __option.1)
+                }
+
+                async fn transform(
+                    __interaction: &::discord::Interaction,
+                    __value: ::discord::app_commands::OptionValue,
+                ) -> ::discord::Result<Self> {
+                    #attempts
+                    ::core::result::Result::Err(::discord::__private::mismatch::<Self>(&__value))
+                }
+
+                fn validate() -> ::discord::Result<()> {
+                    __option().map(|_| ())
+                }
+            }
+        };
+    })
+}
+
+/// A `Transformer` for an enum whose variants are choices with these names and values.
+fn choices_transformer(name: &syn::Ident, choices: &[(&syn::Ident, String, TokenStream)], has_bool: bool) -> TokenStream {
+    let idents = choices.iter().map(|choice| choice.0);
+    let names = choices.iter().map(|choice| &choice.1);
+    let values = choices.iter().map(|choice| &choice.2);
+    let index = 0..choices.len();
+    quote! {
+        #[automatically_derived]
+        impl ::discord::app_commands::Transformer for #name {
+            type Output = Self;
+
+            fn type_() -> ::discord::AppCommandOptionType {
+                ::discord::__private::choices_type::<Self>()
+            }
+
+            fn choices() -> ::std::vec::Vec<::discord::app_commands::Choice> {
+                ::std::vec![#(::discord::app_commands::Choice::new(#names, #values)),*]
+            }
+
+            async fn transform(
+                _: &::discord::Interaction,
+                __value: ::discord::app_commands::OptionValue,
+            ) -> ::discord::Result<Self> {
+                ::core::result::Result::Ok(match ::discord::__private::choice_index::<Self>(&__value)? {
+                    #(#index => Self::#idents,)*
+                    _ => return ::core::result::Result::Err(::discord::__private::mismatch::<Self>(&__value)),
+                })
+            }
+
+            fn validate() -> ::discord::Result<()> {
+                ::discord::__private::check_choices::<Self>(#has_bool)
+            }
+        }
+    }
+}
+
+/// `#[derive(app_commands::Enum)]`.
+pub fn app_enum(input: DeriveInput) -> Result<TokenStream> {
+    let variants = variants(&input, "Enum")?;
+    if variants.len() < 2 {
+        return Err(Error::new(input.ident.span(), "an `Enum` requires at least two values"));
+    }
+    let numbered = variants.iter().any(|variant| variant.discriminant.is_some());
+    let mut choices = Vec::new();
+    for variant in variants {
+        if !matches!(variant.fields, Fields::Unit) {
+            return Err(Error::new(variant.fields.span(), "the variants of an `Enum` cannot hold values"));
+        }
+        let (ident, name) = (&variant.ident, variant.ident.to_string());
+        let value = if numbered { quote!(Self::#ident as i64) } else { quote!(#name) };
+        choices.push((ident, name, value));
+    }
+    Ok(choices_transformer(&input.ident, &choices, false))
 }
 
 fn attr_args(attr: &Attribute, attribute: &str, flags: &[&str], allowed: &[&str]) -> Result<Args> {
@@ -120,6 +271,7 @@ pub fn literal(input: DeriveInput) -> Result<TokenStream> {
     // How help and how error messages show the values, like `"a"` and `repr("a")`.
     let (mut shown, mut reprs) = (Vec::new(), Vec::new());
     let (mut seen_int, mut seen_bool) = (false, false);
+    let mut choices = Vec::new();
     for variant in variants(&input, "Literal")? {
         if !matches!(variant.fields, Fields::Unit) {
             return Err(Error::new(variant.fields.span(), "the variants of a `Literal` cannot hold values"));
@@ -137,6 +289,7 @@ pub fn literal(input: DeriveInput) -> Result<TokenStream> {
                 let text = text.value();
                 shown.push(format!("\"{text}\""));
                 reprs.push(format!("'{text}'"));
+                choices.push((ident, text.clone(), quote!(#text)));
                 attempts.extend(quote! {
                     if __argument == #text {
                         return ::core::result::Result::Ok(Self::#ident);
@@ -145,7 +298,9 @@ pub fn literal(input: DeriveInput) -> Result<TokenStream> {
                 continue;
             }
             Expr::Lit(ExprLit { lit: Lit::Bool(value), .. }) => {
-                shown.push(if value.value { "True" } else { "False" }.to_owned());
+                let text = if value.value { "True" } else { "False" };
+                shown.push(text.to_owned());
+                choices.push((ident, text.to_owned(), quote!(#text)));
                 (quote!(bool), &mut seen_bool)
             }
             other => {
@@ -156,6 +311,7 @@ pub fn literal(input: DeriveInput) -> Result<TokenStream> {
                         "a literal is a string, a whole number or a `bool`",
                     ));
                 }
+                choices.push((ident, text.clone(), quote!(#other)));
                 shown.push(text);
                 (quote!(i64), &mut seen_int)
             }
@@ -172,9 +328,15 @@ pub fn literal(input: DeriveInput) -> Result<TokenStream> {
         });
     }
     let name_text = name.to_string();
+    let transformer = choices_transformer(name, &choices, seen_bool);
+    let native = native();
     Ok(quote! {
+        #transformer
+
         #[automatically_derived]
         impl ::discord::commands::Converter for #name {
+            #native
+
             async fn convert(
                 __ctx: &::discord::commands::Context,
                 __argument: &str,
@@ -191,7 +353,7 @@ pub fn literal(input: DeriveInput) -> Result<TokenStream> {
             }
 
             fn type_info() -> ::discord::commands::ParameterType {
-                let mut __type = ::discord::commands::ParameterType::new(#name_text);
+                let mut __type = ::discord::commands::ParameterType::new(#name_text).native::<Self>();
                 __type.literals = ::std::vec![#(::std::string::String::from(#shown)),*];
                 __type
             }
@@ -351,6 +513,13 @@ pub fn flag_converter(input: DeriveInput) -> Result<TokenStream> {
                     <Self as ::discord::commands::FlagConverter>::get_flags(),
                 );
                 __type
+            }
+
+            async fn from_option(
+                __ctx: &::discord::commands::Context,
+                __given: ::discord::__private::Given,
+            ) -> ::discord::Result<Self> {
+                ::discord::__private::flags_option::<Self>(__ctx, __given).await
             }
 
             async fn construct_default(

@@ -516,9 +516,92 @@ where
     }
 }
 
-/// The type of an option that takes several types, for `#[derive(app_commands::Union)]`.
+/// The option type for a list of choices, for the derives.
 #[doc(hidden)]
-pub fn union_type(types: &[AppCommandOptionType]) -> Result<AppCommandOptionType> {
+pub fn choices_type<T: Transformer>() -> AppCommandOptionType {
+    match T::choices().first().map(|choice| &choice.value) {
+        Some(ChoiceValue::Integer(_)) => AppCommandOptionType::Integer,
+        Some(ChoiceValue::Number(_)) => AppCommandOptionType::Number,
+        _ => AppCommandOptionType::String,
+    }
+}
+
+/// Which of the choices of `T` the user picked, for the derives.
+#[doc(hidden)]
+pub fn choice_index<T: Transformer>(value: &OptionValue) -> Result<usize> {
+    T::choices().iter().position(|choice| is_choice(&choice.value, value)).ok_or_else(|| mismatch::<T>(value))
+}
+
+/// What is wrong with the choices of `T`, for the derives.
+#[doc(hidden)]
+pub fn check_choices<T: Transformer>(has_bool: bool) -> Result<()> {
+    if has_bool {
+        return Err(Error::type_("expected int, str, or float values not bool"));
+    }
+    let choices = T::choices();
+    let kind = |choice: &Choice| std::mem::discriminant(&choice.value);
+    if choices.iter().any(|choice| kind(choice) != kind(&choices[0])) {
+        return Err(Error::type_(format!("the values of {} must all have the same type", display_name::<T>())));
+    }
+    Ok(())
+}
+
+/// Lets `#[derive(Union)]` ask whether a type works in slash commands. The methods of `Probe` itself win over
+/// those of [`NotSlash`] when the type does.
+#[doc(hidden)]
+pub struct Probe<T>(pub std::marker::PhantomData<T>);
+
+impl<T: Transformer<Output = T> + Send + Sync> Probe<T> {
+    pub fn option(&self) -> Result<(AppCommandOptionType, Vec<ChannelType>)> {
+        T::validate()?;
+        Ok((T::type_(), T::channel_types()))
+    }
+
+    pub fn transform(
+        &self,
+        interaction: &Interaction,
+        value: OptionValue,
+    ) -> impl Future<Output = Result<T>> + Send + use<T> {
+        let interaction = interaction.clone();
+        async move { T::transform(&interaction, value).await }
+    }
+}
+
+#[doc(hidden)]
+pub trait NotSlash<T> {
+    fn option(&self) -> Result<(AppCommandOptionType, Vec<ChannelType>)> {
+        Err(Error::type_(format!("a union with {} does not work in slash commands", display_name::<T>())))
+    }
+
+    fn transform(&self, _: &Interaction, _: OptionValue) -> std::future::Ready<Result<T>> {
+        std::future::ready(Err(Error::type_("this type does not work in slash commands")))
+    }
+}
+
+impl<T> NotSlash<T> for Probe<T> {}
+
+/// `Probe::option` of each type of a union.
+#[doc(hidden)]
+pub type UnionOptions = Vec<Result<(AppCommandOptionType, Vec<ChannelType>)>>;
+
+/// Combines the types of a union. Unlike discord.py, a union with only one kind of channel is fine.
+#[doc(hidden)]
+pub fn union_option(options: UnionOptions) -> Result<(AppCommandOptionType, Vec<ChannelType>)> {
+    let options = options.into_iter().collect::<Result<Vec<_>>>()?;
+    let types: Vec<_> = options.iter().map(|(type_, _)| *type_).collect();
+    let mut channels = Vec::new();
+    // An empty list means every channel.
+    if options.iter().all(|(_, types)| !types.is_empty()) {
+        for type_ in options.into_iter().flat_map(|(_, types)| types) {
+            if !channels.contains(&type_) {
+                channels.push(type_);
+            }
+        }
+    }
+    Ok((union_type(&types)?, channels))
+}
+
+fn union_type(types: &[AppCommandOptionType]) -> Result<AppCommandOptionType> {
     use AppCommandOptionType::{Channel, Mentionable, Role, User};
     if types.iter().all(|type_| *type_ == Channel) {
         return Ok(Channel);

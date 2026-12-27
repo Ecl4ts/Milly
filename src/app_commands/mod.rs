@@ -13,6 +13,7 @@ pub use crate::ext::commands::{Range, Timestamp};
 pub use checks::{Check, Cooldown, CooldownCheck, IntoCheck, check};
 pub use commands::{AnyCommand, Command, ContextMenu, ContextMenuTarget, Group, Parameter};
 pub use discordpy_rs_macros::{
+    AppEnum as Enum, AppUnion as Union,
     app_allowed_contexts as allowed_contexts, app_allowed_installs as allowed_installs,
     app_autocomplete as autocomplete, app_check as check, app_choices as choices, app_command as command,
     app_context_menu as context_menu, app_default_permissions as default_permissions,

@@ -15,7 +15,7 @@ pub mod hybrid;
 pub mod parameters;
 pub mod view;
 
-pub use bot::{AddCog, AutoShardedBot, Bot, IntoPrefix, Prefix, when_mentioned, when_mentioned_or};
+pub use bot::{Origin, AddCog, AutoShardedBot, Bot, IntoPrefix, Prefix, when_mentioned, when_mentioned_or};
 pub use checks::{
     Check, IntoCheck, bot_has_any_role, bot_has_guild_permissions, bot_has_permissions, bot_has_role, check,
     check_any, dm_only, guild_only, has_any_role, has_guild_permissions, has_permissions, has_role, is_nsfw,

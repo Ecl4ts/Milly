@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::hash::Hash;
 
 use super::context::Context;
-use super::converter::{Converter, Greedy, ParameterType, run_converters};
+use super::converter::{Converter, Given, Greedy, ParameterType, run_converters};
 use super::errors::{BadArgument, CommandError, FlagError};
 use super::parameters::ParameterKind;
 use super::view::StringView;
@@ -403,6 +403,15 @@ pub async fn convert_flags<T: FlagConverter>(ctx: &Context, argument: &str) -> c
         ctx.current_parameter().is_some_and(|param| param.kind() == ParameterKind::KeywordOnly);
     let ignore_extra = !keyword_only || ctx.command().is_none_or(|command| command.ignore_extra());
     Ok(T::from_flags(ctx, T::parse_flags(argument, ignore_extra)?).await?)
+}
+
+/// `Converter::from_option` of flag converters: in a slash command each flag is an option of its own.
+#[doc(hidden)]
+pub async fn flags_option<T: FlagConverter>(ctx: &Context, given: Given) -> crate::Result<T> {
+    match given {
+        Given::Flags(flags) => Ok(T::from_flags(ctx, flags).await?),
+        Given::Value(value) => T::convert(ctx, &value.to_string()).await,
+    }
 }
 
 /// The value when the command was used without any flag.
