@@ -1292,3 +1292,40 @@ impl ConnectionState {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use crate::abc::Snowflake;
+    use crate::state::{ConnectionState, PrivateChannelData};
+    use crate::{Channel, Intents, events};
+
+    #[tokio::test]
+    async fn private_channel_events() {
+        let state = ConnectionState::new(Intents::all());
+        let user = r#"{ "id": "2000", "username": "alice", "discriminator": "0", "avatar": null }"#;
+        let group = |name: &str| {
+            format!(
+                r#"{{ "id": "601", "type": 3, "name": "{name}", "owner_id": "2000", "recipients": [{user}] }}"#
+            )
+        };
+        let Ok(Channel::Group(channel)) = state.channel_from_json(&group("old")) else {
+            panic!("not a group")
+        };
+        state.add_private_channel(PrivateChannelData::Group(channel.data.clone()));
+
+        let client = state.client();
+        let wait = Duration::from_secs(5);
+        let updated = client.wait_for::<events::PrivateChannelUpdate>().timeout(wait).into_future();
+        assert!(state.parse_model_event("CHANNEL_UPDATE", &group("new")).unwrap());
+        let (before, after) = updated.await.unwrap();
+        assert_eq!((before.name.as_deref(), after.name.as_deref()), (Some("old"), Some("new")));
+
+        let pinned = client.wait_for::<events::PrivateChannelPinsUpdate>().timeout(wait).into_future();
+        let pins = r#"{ "channel_id": "601", "last_pin_timestamp": "2024-01-02T03:04:05+00:00" }"#;
+        assert!(state.parse_model_event("CHANNEL_PINS_UPDATE", pins).unwrap());
+        let (channel, at) = pinned.await.unwrap();
+        assert_eq!((channel.id(), at.unwrap().timestamp()), (601, 1_704_164_645));
+    }
+}

@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use common::{connect, world};
 use discord::prelude::*;
-use discord::{AutoShardedClient, SessionStartLimits, Status};
+use discord::{AutoShardedClient, SessionStartLimits, ShardInfo, Status};
 use discord_mock::data::{self, GUILD_ID, USER_ID, VOICE_ID};
 use discord_mock::{Gateway, Mock, Reply};
 use serde_json::{Value, json};
@@ -75,7 +75,7 @@ async fn shards_launch_and_reconnect() {
     assert!(bot.change_presence().shard_id(9).await.is_err());
 
     assert!(bot.get_shard(2).is_none());
-    let shard = bot.get_shard(1).unwrap();
+    let shard: ShardInfo = bot.get_shard(1).unwrap();
     assert!(
         (shard.id, shard.shard_count) == (1, Some(2)) && !shard.is_closed() && !shard.is_ws_ratelimited()
     );
@@ -89,6 +89,19 @@ async fn shards_launch_and_reconnect() {
     let (connected, second) = tokio::join!(shard.connect(), mock.session(vec![other_guild()]));
     connected.unwrap();
     assert_eq!((ready.await.unwrap(), &second.identify["shard"]), (1, &json!([1, 2])));
+
+    let ready = bot.wait_for::<events::ShardConnect>().timeout(WAIT).into_future();
+    let (reconnected, second) = tokio::join!(shard.reconnect(), mock.session(vec![other_guild()]));
+    reconnected.unwrap();
+    assert_eq!((ready.await.unwrap(), &second.identify["shard"]), (1, &json!([1, 2])));
+
+    let resumed = bot.wait_for::<events::ShardResumed>().timeout(WAIT).into_future();
+    second.abort();
+    let mut second = mock.gateway().await;
+    second.hello(45_000).await;
+    second.expect_op(6).await;
+    second.event("RESUMED", json!({})).await;
+    assert_eq!(resumed.await.unwrap(), 1);
 
     // Closing the client ends every shard.
     let (mut first, mut second) = (first, second);

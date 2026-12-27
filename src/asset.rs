@@ -499,4 +499,54 @@ mod tests {
         let error = missing.read().await.unwrap_err();
         assert!(matches!(&error, Error::NotFound(e) if e.text == "asset not found"), "{error:?}");
     }
+
+    #[tokio::test]
+    async fn everything_with_an_image_or_sound_can_be_downloaded() {
+        use crate::{BaseSoundboardSound, Component, Emoji, Sticker, StickerItem, UnfurledMediaItem};
+        use discord_mock::{Mock, Reply};
+        let mock = Mock::start().await;
+        crate::http::CDN.with_borrow_mut(|cdn| {
+            *cdn = [Asset::BASE, "https://media.discordapp.net"].map(|host| (host, mock.api_base())).into();
+        });
+        for (path, data) in [
+            ("/emojis/{file}", "emoji"),
+            ("/stickers/{file}", "sticker"),
+            ("/soundboard-sounds/{id}", "sound"),
+            ("/media.png", "media"),
+        ] {
+            mock.on("GET", path, move |_| Reply::bytes(data));
+        }
+        let state = crate::state::ConnectionState::new(crate::Intents::none());
+        let emoji = Emoji::new(&state, 1, serde_json::from_str(r#"{ "id": "5", "name": "crab" }"#).unwrap());
+        let json = r#"{ "id": "7", "name": "Wave", "format_type": 4 }"#;
+        let item = StickerItem { state: state.clone(), data: serde_json::from_str(json).unwrap() };
+        let sticker = Sticker { state: state.clone(), data: serde_json::from_str(json).unwrap() };
+        let sound = BaseSoundboardSound::new(&state, 9, 1.0);
+        let mut component: Component = serde_json::from_str(&format!(
+            r#"{{ "type": 11, "media": {{ "url": "{}/media.png" }} }}"#,
+            mock.api_base()
+        ))
+        .unwrap();
+        component.connect(&state.http);
+        let Component::Thumbnail(thumbnail) = component else { panic!("{component:?}") };
+        let media: UnfurledMediaItem = thumbnail.media;
+
+        let path = std::env::temp_dir().join(format!("discord-rs-download-{}", std::process::id()));
+        macro_rules! check {
+            ($($item:ident $data:literal $name:literal,)*) => {$(
+                assert_eq!($item.read().await.unwrap(), $data);
+                assert_eq!($item.save(&path).await.unwrap(), $data.len());
+                assert_eq!(std::fs::read(&path).unwrap(), $data.as_bytes());
+                assert_eq!(&*$item.to_file().await.unwrap().filename(), $name);
+            )*};
+        }
+        check! {
+            emoji "emoji" "5.png",
+            item "sticker" "7.gif",
+            sticker "sticker" "7.gif",
+            sound "sound" "9",
+            media "media" "media.png",
+        }
+        std::fs::remove_file(&path).unwrap();
+    }
 }

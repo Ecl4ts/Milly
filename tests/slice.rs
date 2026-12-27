@@ -137,9 +137,13 @@ async fn wait_for_checks_and_times_out() {
 async fn a_lost_connection_is_resumed() {
     let mock = Mock::start().await;
     let bot = start(&mock).await;
+    let wait = Duration::from_secs(20);
+    let connected = bot.wait_for::<events::Connect>().timeout(wait).into_future();
+    let ready = bot.wait_for::<events::Ready>().timeout(wait).into_future();
     let gateway = mock.session(vec![data::guild()]).await;
-    bot.wait_until_ready().await;
+    assert!(connected.await.is_ok() && ready.await.is_ok());
     let sequence = gateway.sequence;
+    let resumed = bot.wait_for::<events::Resumed>().timeout(wait).into_future();
     gateway.abort();
 
     let mut gateway = mock.gateway().await;
@@ -147,6 +151,7 @@ async fn a_lost_connection_is_resumed() {
     let resume = gateway.expect_op(6).await;
     assert_eq!(resume["d"], json!({ "token": "token", "session_id": "mock-session", "seq": sequence }));
     gateway.event("RESUMED", json!({})).await;
+    assert!(resumed.await.is_ok());
     gateway.close(4004).await;
 }
 

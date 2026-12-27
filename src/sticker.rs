@@ -110,8 +110,8 @@ pub struct StickerData {
 /// [`StandardSticker`] and [`GuildSticker`].
 #[derive(Clone)]
 pub struct Sticker {
-    state: State,
-    data: Arc<StickerData>,
+    pub(crate) state: State,
+    pub(crate) data: Arc<StickerData>,
 }
 sticker!(Sticker => StickerData);
 

@@ -711,6 +711,9 @@ impl HTTPClient {
 
     /// Downloads a file from Discord's CDN.
     pub(crate) async fn get_from_cdn(&self, url: &str) -> Result<Bytes> {
+        #[cfg(test)]
+        let url =
+            &CDN.with_borrow(|cdn| cdn.iter().fold(url.to_owned(), |url, (from, to)| url.replace(from, to)));
         let response = self.session()?.get(url).send().await?;
         let status = response.status();
         if status.as_u16() == 200 {
@@ -869,6 +872,12 @@ fn is_connection_reset(error: &reqwest::Error) -> bool {
 /// Accepts any JSON; for responses that are only checked for success.
 #[allow(dead_code)]
 pub(crate) type Ignored = IgnoredAny;
+
+#[cfg(test)]
+thread_local! {
+    /// Addresses that unit tests replace in downloads, since images have fixed addresses.
+    pub(crate) static CDN: std::cell::RefCell<Vec<(&'static str, String)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
 
 #[cfg(test)]
 mod tests {
