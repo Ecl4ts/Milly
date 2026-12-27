@@ -186,6 +186,8 @@ pub(crate) struct ConnectionState {
     pub(crate) data: RwLock<HashMap<TypeId, Arc<dyn Any + Send + Sync>>>,
     pub(crate) ready_shards: Mutex<ReadyShards>,
     pub(crate) chunk_requests: Mutex<ChunkRequests>,
+    #[cfg(feature = "voice")]
+    pub(crate) voice_clients: crate::voice_client::VoiceClients,
 }
 
 impl std::fmt::Debug for ConnectionState {
@@ -229,6 +231,8 @@ impl ConnectionState {
             data: RwLock::default(),
             ready_shards: Mutex::default(),
             chunk_requests: Mutex::default(),
+            #[cfg(feature = "voice")]
+            voice_clients: Default::default(),
         })
     }
 

@@ -62,9 +62,13 @@ mod member;
 mod mentions;
 mod message;
 mod object;
+#[cfg(feature = "voice")]
+mod oggparse;
 mod onboarding;
 mod partial_emoji;
 mod permissions;
+#[cfg(feature = "voice")]
+mod player;
 mod poll;
 mod presences;
 mod primary_guild;
@@ -84,6 +88,10 @@ mod team;
 mod template;
 mod threads;
 mod user;
+#[cfg(feature = "voice")]
+mod voice_client;
+#[cfg(feature = "voice")]
+mod voice_state;
 mod webhook;
 mod welcome_screen;
 mod widget;
@@ -94,6 +102,8 @@ pub mod errors;
 pub mod events;
 pub mod ext;
 pub mod http;
+#[cfg(feature = "voice")]
+pub mod opus;
 pub mod prelude;
 #[doc(hidden)]
 pub mod registry;
@@ -133,6 +143,8 @@ pub use object::Object;
 pub use onboarding::*;
 pub use partial_emoji::PartialEmoji;
 pub use permissions::{PermissionOverwrite, Permissions};
+#[cfg(feature = "voice")]
+pub use player::*;
 pub use poll::*;
 pub use presences::{ClientStatus, RawPresenceUpdateEvent};
 pub use primary_guild::PrimaryGuild;
@@ -149,6 +161,10 @@ pub use team::{Team, TeamMember};
 pub use template::*;
 pub use threads::*;
 pub use user::*;
+#[cfg(feature = "voice")]
+pub use voice_client::{
+    ConnectVoice, DisconnectVoice, MoveVoice, Play, VoiceClient, VoiceProtocol, VoiceServerUpdate,
+};
 pub use webhook::*;
 pub use welcome_screen::*;
 pub use widget::*;

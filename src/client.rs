@@ -647,6 +647,8 @@ impl Client {
         if let Ok(bot) = Bot::from_client(self) {
             bot.unload_everything().await;
         }
+        #[cfg(feature = "voice")]
+        self.state.disconnect_voice_clients().await;
         self.state.closed.send_replace(true);
         self.state.ready.send_replace(false);
     }

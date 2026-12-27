@@ -1,5 +1,9 @@
 //! Everything a bot usually needs: `use discord::prelude::*;`.
 
+#[cfg(feature = "voice")]
+pub use crate::VoiceClient;
+#[cfg(feature = "voice")]
+pub use crate::abc::Connectable;
 pub use crate::abc::{self, GuildChannel as _, Messageable, PrivateChannel as _, Snowflake};
 pub use crate::app_commands;
 pub use crate::events;

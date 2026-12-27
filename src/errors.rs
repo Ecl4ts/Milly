@@ -103,7 +103,7 @@ impl Error {
                 | Self::PrivilegedIntentsRequired(_)
                 | Self::InteractionResponded
                 | Self::MissingApplicationID
-        )
+        ) || self.downcast_ref::<FFmpegProcessError>().is_some()
     }
 
     /// Looks for a wrapped error of a specific type.
@@ -346,6 +346,17 @@ impl fmt::Display for RateLimited {
     }
 }
 impl StdError for RateLimited {}
+
+/// FFmpeg could not be started, or it ended with an error. The value is the message.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FFmpegProcessError(pub String);
+
+impl fmt::Display for FFmpegProcessError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl StdError for FFmpegProcessError {}
 
 /// The gateway connection closed in a way that cannot be recovered from.
 #[derive(Clone, Debug, PartialEq, Eq)]

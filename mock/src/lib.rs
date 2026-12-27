@@ -20,6 +20,7 @@ use tokio_tungstenite::tungstenite::handshake::server;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 
 pub mod data;
+pub mod voice;
 
 /// How long anything may take before the test is considered stuck.
 pub const PATIENCE: Duration = Duration::from_secs(20);

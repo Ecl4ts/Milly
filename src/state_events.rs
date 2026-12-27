@@ -157,6 +157,12 @@ impl ConnectionState {
             "GUILD_SOUNDBOARD_SOUND_DELETE" => self.parse_soundboard_sound_delete(raw),
             "APPLICATION_COMMAND_PERMISSIONS_UPDATE" => self.parse_app_command_permissions_update(raw),
             "VOICE_STATE_UPDATE" => self.parse_voice_state_update(raw),
+            #[cfg(feature = "voice")]
+            "VOICE_SERVER_UPDATE" => {
+                let update: crate::VoiceServerUpdate = serde_json::from_str(raw)?;
+                self.update_voice_client(update.guild_id, crate::voice_client::Update::Server(update));
+                Ok(())
+            }
             "VOICE_CHANNEL_EFFECT_SEND" => self.parse_voice_channel_effect_send(raw),
             "ENTITLEMENT_CREATE" => {
                 self.entitlement(raw).map(|e| self.dispatch::<events::EntitlementCreate>(e))
@@ -1241,6 +1247,11 @@ impl ConnectionState {
                 store.voice_states.remove(&user_id)
             }
         };
+        #[cfg(feature = "voice")]
+        if Some(user_id) == self.self_id() {
+            let state = VoiceState::new(&guild, after.clone());
+            self.update_voice_client(guild_id, crate::voice_client::Update::State(state));
+        }
         let before = before.unwrap_or_else(|| {
             let mut data = (*after).clone();
             data.channel_id = None;

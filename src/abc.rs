@@ -11,6 +11,8 @@ use crate::state::State;
 use crate::threads::Thread;
 use crate::user::{self, ClientUser};
 use crate::utils::{AsyncIterator, DateTime, snowflake_time, time_snowflake};
+#[cfg(feature = "voice")]
+pub use crate::voice_client::Connectable;
 
 /// Anything with an ID. Plain `u64` IDs count too.
 pub trait Snowflake {

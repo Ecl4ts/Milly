@@ -272,14 +272,15 @@ pub(crate) struct Dispatcher {
 
 /// Runs a handler so that a panic becomes an error instead of taking anything else down.
 pub(crate) async fn guarded<T>(future: impl Future<Output = Result<T>>) -> Result<T> {
-    AssertUnwindSafe(future).catch_unwind().await.unwrap_or_else(|panic| {
-        let message = panic
-            .downcast_ref::<&str>()
-            .map(|s| (*s).to_owned())
-            .or_else(|| panic.downcast_ref::<String>().cloned())
-            .unwrap_or_else(|| "unknown panic".to_owned());
-        Err(Error::msg(format!("handler panicked: {message}")))
-    })
+    let result = AssertUnwindSafe(future).catch_unwind().await;
+    result.unwrap_or_else(|panic| Err(panic_error("handler", &*panic)))
+}
+
+/// The error for a panic in user code; `who` says which code it was.
+pub(crate) fn panic_error(who: &str, panic: &(dyn Any + Send)) -> Error {
+    let text = panic.downcast_ref::<&str>().copied();
+    let text = text.or_else(|| panic.downcast_ref::<String>().map(String::as_str));
+    Error::msg(format!("{who} panicked: {}", text.unwrap_or("unknown panic")))
 }
 
 impl Dispatcher {

@@ -226,6 +226,12 @@ impl Context {
         }
     }
 
+    /// The bot's voice connection in this server, if it is in a voice channel.
+    #[cfg(feature = "voice")]
+    pub fn voice_client(&self) -> Option<crate::VoiceClient> {
+        self.guild.as_ref()?.voice_client()
+    }
+
     /// The prefix that was used.
     pub fn prefix(&self) -> Option<String> {
         self.shared.1.lock().prefix.clone()
