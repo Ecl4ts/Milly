@@ -237,6 +237,7 @@ reason = "`Other(raw)` is the variant for unknown values in every enum of this l
 
 [tests]
 "discord.ext.commands.Flag.cast_to_dict" = "tests/flags.rs::flags_describe_themselves"
+"discord.ext.commands.HybridGroup.remove_command" = "tests/cogs.rs::attributes_of_a_bot_work_inside_a_function"
 # "discord.Example.name" = "tests/example.rs::test_name"
 "discord.VoiceProtocol" = "tests/voice.rs::a_voice_protocol_of_ones_own"
 "discord.VoiceProtocol.cleanup" = "tests/voice.rs::a_voice_protocol_of_ones_own"

@@ -223,3 +223,5 @@ Where the port had to choose, and why. Newest sections last.
 
 - `MessageApplication.icon` and `cover`: discord.py builds `app-icons/{id}/icon.png` and `app-icons/{id}/cover_image.png`,
   which are always 404. The real address has the hash (checked against the CDN on 2026-12-27), so ours does too.
+- `HelpCommand.remove_mentions`: a wrong lookup makes discord.py replace every mention with `@invalid`. Ours gives
+  `@deleted-user` and `@deleted-role`, as that code meant to.

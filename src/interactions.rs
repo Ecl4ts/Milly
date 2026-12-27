@@ -16,7 +16,7 @@ use crate::app_commands::{
     AnyCommand, Choice, ChoiceValue, Namespace, TranslationContext, TranslationContextData,
     TranslationContextLocation, locale_str,
 };
-use crate::attachment::Attachment;
+use crate::attachment::{Attachment, AttachmentOrFile};
 use crate::channel::{Channel, ChannelPayload, MessageableChannel};
 use crate::enums::{ChannelType, ComponentType, InteractionResponseType, InteractionType, Locale};
 use crate::errors::{Error, Result};
@@ -31,7 +31,7 @@ use crate::state::State;
 use crate::ui::IntoView;
 use crate::user::{User, UserData};
 use crate::utils::DateTime;
-use crate::{Client, Guild, Object};
+use crate::{Client, File, Guild, Object};
 
 /// How long an interaction's token can be used.
 const LIFETIME: chrono::TimeDelta = chrono::TimeDelta::minutes(15);
@@ -815,8 +815,8 @@ pub struct EditInteractionMessage {
     response: InteractionResponse,
     params: MessageParams,
 }
-message_setters!(EditInteractionMessage: content, edit_embed, embeds, view, allowed_mentions, suppress_embeds,
-    delete_after);
+message_setters!(EditInteractionMessage: content, edit_embed, embeds, attachments, view, allowed_mentions,
+    suppress_embeds, delete_after);
 
 impl EditInteractionMessage {
     async fn run(self) -> Result<Option<InteractionCallbackResponse>> {
@@ -848,11 +848,15 @@ pub struct EditOriginalResponse {
     response: InteractionResponse,
     params: MessageParams,
 }
-message_setters!(EditOriginalResponse: content, edit_embed, embeds, view, allowed_mentions);
+message_setters!(EditOriginalResponse: content, edit_embed, embeds, attachments, view, allowed_mentions, poll,
+    delete_after);
 
 impl EditOriginalResponse {
     async fn run(self) -> Result<InteractionMessage> {
-        self.response.edit_original(self.params).await
+        let delay = self.params.delete_after;
+        let message = self.response.edit_original(self.params).await?;
+        self.response.delete_later(delay);
+        Ok(message)
     }
 }
 
@@ -940,9 +944,43 @@ impl InteractionMessage {
         EditOriginalResponse { response: self.response.clone(), params: MessageParams::default() }
     }
 
+    /// Adds files to the message.
+    pub fn add_files(&self, files: impl IntoIterator<Item = File>) -> EditOriginalResponse {
+        let old = self.attachments.iter().map(AttachmentOrFile::from);
+        self.edit().attachments(old.chain(files.into_iter().map(AttachmentOrFile::from)).collect::<Vec<_>>())
+    }
+
+    /// Removes attachments from the message.
+    pub fn remove_attachments<'a>(
+        &self,
+        attachments: impl IntoIterator<Item = &'a crate::Attachment>,
+    ) -> EditOriginalResponse {
+        let removed: Vec<u64> = attachments.into_iter().map(|attachment| attachment.id).collect();
+        self.edit().attachments(self.attachments.iter().filter(|old| !removed.contains(&old.id)))
+    }
+
     /// Deletes the message.
-    pub async fn delete(&self) -> Result<()> {
-        self.response.delete_original().await
+    pub fn delete(&self) -> DeleteInteractionMessage {
+        DeleteInteractionMessage::new(self.response.clone())
+    }
+}
+
+builder! {
+    /// The request made by [`InteractionMessage::delete`].
+    pub struct DeleteInteractionMessage => () {
+        [response: InteractionResponse]
+        /// Waits this long in the background before deleting. Errors are then ignored.
+        delay: [set] Duration,
+    }
+}
+
+impl DeleteInteractionMessage {
+    async fn run(self) -> Result<()> {
+        if self.delay.is_none() {
+            return self.response.delete_original().await;
+        }
+        self.response.delete_later(self.delay);
+        Ok(())
     }
 }
 
