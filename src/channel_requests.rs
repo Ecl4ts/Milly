@@ -13,27 +13,8 @@ use crate::message::{Message, MessageData};
 use crate::partial_emoji::PartialEmoji;
 use crate::state::State;
 use crate::threads::Thread;
-use crate::utils::{AsyncIterator, IntoNullable, snowflake_time, time_snowflake, utcnow};
+use crate::utils::{AsyncIterator, IntoNullable, IntoNullableId, snowflake_time, time_snowflake, utcnow};
 use crate::{Guild, PermissionOverwrite};
-
-/// Things that can be passed as the `category` of a channel: a category, its ID, or `None`.
-pub trait IntoCategory {
-    /// Gets the ID of the category.
-    fn into_category(self) -> Option<u64>;
-}
-macro_rules! into_category {
-    ($($t:ty: $v:ident => $e:expr;)*) => { $(
-        impl IntoCategory for $t { fn into_category(self) -> Option<u64> { let $v = self; $e } }
-    )* };
-}
-into_category! {
-    CategoryChannel: category => Some(category.id);
-    &CategoryChannel: category => Some(category.id);
-    crate::Object: object => Some(object.id);
-    u64: id => Some(id);
-    // The only `Option`, so that a plain `None` needs no type.
-    Option<CategoryChannel>: category => category.map(|category| category.id);
-}
 
 /// The keyword arguments for creating, editing and cloning channels. Most go straight into the payload.
 #[derive(Default)]
@@ -136,8 +117,8 @@ macro_rules! channel_setters {
     };
     (@category) => {
         /// The category to put the channel in. `None` takes it out of its category.
-        pub fn category(mut self, category: impl IntoCategory) -> Self {
-            self.params.category = Some(category.into_category()); self
+        pub fn category(mut self, category: impl IntoNullableId<CategoryChannel>) -> Self {
+            self.params.category = Some(category.into_nullable_id()); self
         }
     };
     (@sync_permissions) => {
@@ -439,8 +420,8 @@ impl<C: abc::GuildChannel> CloneChannel<C> {
 
     /// The category of the new channel. By default it is the category of this one. Does nothing when
     /// cloning a category.
-    pub fn category(mut self, category: impl IntoCategory) -> Self {
-        self.params.category = Some(category.into_category());
+    pub fn category(mut self, category: impl IntoNullableId<CategoryChannel>) -> Self {
+        self.params.category = Some(category.into_nullable_id());
         self
     }
 
@@ -558,9 +539,9 @@ impl MoveChannel {
 
     /// Moves the channel into a category, or out of its category with `None`. Does nothing when moving a
     /// category.
-    pub fn category(mut self, category: impl IntoCategory) -> Self {
+    pub fn category(mut self, category: impl IntoNullableId<CategoryChannel>) -> Self {
         if self.channel.type_() != ChannelType::Category {
-            self.category = Some(category.into_category());
+            self.category = Some(category.into_nullable_id());
         }
         self
     }

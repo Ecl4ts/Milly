@@ -13,7 +13,7 @@ use crate::internal::{self, JsonMap};
 use crate::state::State;
 use crate::team::{Team, TeamPayload};
 use crate::user::{User, UserData};
-use crate::utils::image_to_base64_data;
+use crate::utils::image_field;
 use crate::{Client, Guild, Permissions};
 
 /// The scopes and permissions that an application asks for when it is added.
@@ -294,10 +294,6 @@ fn install_params(
     Ok(Some(json!({ "scopes": scopes, "permissions": permissions.flatten().unwrap_or_default().value() })))
 }
 
-fn image(data: Option<Option<Vec<u8>>>) -> Result<Option<Option<String>>> {
-    data.map(|data| data.as_deref().map(image_to_base64_data).transpose()).transpose()
-}
-
 impl EditAppInfo {
     async fn run(self) -> Result<AppInfo> {
         let mut body = JsonMap::new();
@@ -305,8 +301,8 @@ impl EditAppInfo {
             .opt("description", &self.description)
             .opt("role_connections_verification_url", &self.role_connections_verification_url)
             .opt("flags", &self.flags.map(|flags| flags.map(|flags| flags.value())))
-            .opt("icon", &image(self.icon)?)
-            .opt("cover_image", &image(self.cover_image)?)
+            .opt("icon", &image_field(self.icon)?)
+            .opt("cover_image", &image_field(self.cover_image)?)
             .opt("interactions_endpoint_url", &self.interactions_endpoint_url)
             .opt("tags", &self.tags);
         match self.install_params_scopes {

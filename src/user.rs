@@ -4,11 +4,18 @@ use std::fmt;
 use std::sync::Arc;
 
 use serde::{Deserialize, Deserializer};
+use serde_json::value::RawValue;
 
 use crate::asset::{Asset, AssetHash};
+use crate::collectible::CollectibleData;
+use crate::errors::Result;
 use crate::flags::PublicUserFlags;
-use crate::internal;
+use crate::http::HTTPClient;
+use crate::internal::{self, JsonMap};
+use crate::primary_guild::PrimaryGuildData;
 use crate::state::State;
+use crate::utils::{DateTime, image_field, snowflake_time};
+use crate::{Colour, DMChannel, Guild, Message};
 
 /// The four digits that used to follow usernames. Prints like `0001`, or `0` for accounts on the
 /// current username system.
@@ -39,7 +46,7 @@ impl<'de> Deserialize<'de> for Discriminator {
 
 /// What is stored about a user. Reach it through [`User`], [`Member`](crate::Member) or
 /// [`ClientUser`], which dereference to it.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[non_exhaustive]
 pub struct UserData {
     /// The user's unique ID.
@@ -68,6 +75,20 @@ pub struct UserData {
     pub(crate) accent_color: Option<u32>,
     #[serde(default, deserialize_with = "internal::bits")]
     pub(crate) public_flags: u64,
+    // Few accounts have these, so they are boxed to keep the others small.
+    #[serde(default)]
+    pub(crate) avatar_decoration_data: Option<Box<AvatarDecorationData>>,
+    #[serde(default)]
+    pub(crate) primary_guild: Option<Box<PrimaryGuildData>>,
+    #[serde(default, deserialize_with = "crate::collectible::collectibles")]
+    pub(crate) collectibles: Box<[CollectibleData]>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub(crate) struct AvatarDecorationData {
+    pub(crate) asset: AssetHash,
+    #[serde(default, deserialize_with = "internal::opt_id")]
+    pub(crate) sku_id: Option<u64>,
 }
 
 impl UserData {
@@ -84,6 +105,22 @@ impl UserData {
     /// The badges and flags on the user's profile.
     pub fn public_flags(&self) -> PublicUserFlags {
         PublicUserFlags::from_value(self.public_flags)
+    }
+
+    /// The accent colour of the profile. Only known for users from
+    /// [`Client::fetch_user`](crate::Client::fetch_user).
+    pub fn accent_colour(&self) -> Option<Colour> {
+        self.accent_color.map(Colour::new)
+    }
+
+    /// Same as [`accent_colour`](Self::accent_colour).
+    pub fn accent_color(&self) -> Option<Colour> {
+        self.accent_colour()
+    }
+
+    /// When the account was created.
+    pub fn created_at(&self) -> DateTime {
+        snowflake_time(self.id)
     }
 
     /// Prints like `str(user)`: the username, with the discriminator for legacy accounts.
@@ -103,9 +140,83 @@ macro_rules! user_methods {
             /// The avatar, or `None` if the user has the default one.
             pub fn avatar(&self) -> Option<Asset> {
                 let hash = $crate::user::UserData::avatar_hash(self)?;
-                let ext = if hash.is_animated() { "gif" } else { "png" };
-                let path = format!("/avatars/{}/{hash}.{ext}?size=1024", self.id);
-                Some(Asset::new(self.http(), path, hash.to_string(), hash.is_animated()))
+                Some(Asset::from_avatar(self.http(), self.id, hash))
+            }
+
+            /// The avatar that users without their own have.
+            pub fn default_avatar(&self) -> Asset {
+                Asset::from_default_avatar(self.http(), $crate::user::UserData::default_avatar_index(self))
+            }
+
+            /// The avatar decoration, if there is one.
+            pub fn avatar_decoration(&self) -> Option<Asset> {
+                let decoration = self.decoration()?;
+                Some(Asset::from_avatar_decoration(self.http(), &decoration.asset))
+            }
+
+            /// The SKU of the avatar decoration, if there is one.
+            pub fn avatar_decoration_sku_id(&self) -> Option<u64> {
+                self.decoration()?.sku_id
+            }
+
+            /// The profile banner. Only known for users from
+            /// [`Client::fetch_user`](crate::Client::fetch_user).
+            pub fn banner(&self) -> Option<Asset> {
+                let hash = $crate::user::UserData::banner_hash(self)?;
+                Some(Asset::from_user_banner(self.http(), self.id, hash))
+            }
+
+            /// The guild whose tag the user shows next to their name.
+            pub fn primary_guild(&self) -> $crate::PrimaryGuild {
+                let data = $crate::user::UserData::primary_guild_data(self);
+                $crate::PrimaryGuild::new(self.http(), data)
+            }
+
+            /// The collectibles that the user shows, such as a nameplate.
+            pub fn collectibles(&self) -> Vec<$crate::Collectible> {
+                let data = $crate::user::UserData::collectibles_data(self);
+                data.iter().map(|data| $crate::Collectible::new(self.http(), data)).collect()
+            }
+        }
+        impl $crate::abc::User for $name {
+            fn name(&self) -> &str {
+                &self.name
+            }
+            fn discriminator(&self) -> $crate::user::Discriminator {
+                self.discriminator
+            }
+            fn global_name(&self) -> Option<&str> {
+                self.global_name.as_deref()
+            }
+            fn bot(&self) -> bool {
+                self.bot
+            }
+            fn system(&self) -> bool {
+                self.system
+            }
+            fn display_name(&self) -> &str {
+                $name::display_name(self)
+            }
+            fn mention(&self) -> String {
+                $crate::user::UserData::mention(self)
+            }
+            fn avatar(&self) -> Option<Asset> {
+                self.avatar()
+            }
+            fn avatar_decoration(&self) -> Option<Asset> {
+                self.avatar_decoration()
+            }
+            fn avatar_decoration_sku_id(&self) -> Option<u64> {
+                self.avatar_decoration_sku_id()
+            }
+            fn default_avatar(&self) -> Asset {
+                self.default_avatar()
+            }
+            fn display_avatar(&self) -> Asset {
+                self.display_avatar()
+            }
+            fn mentioned_in(&self, message: &$crate::Message) -> bool {
+                self.mentioned_in(message)
             }
         }
         impl ::std::fmt::Display for $name {
@@ -117,9 +228,63 @@ macro_rules! user_methods {
 }
 pub(crate) use user_methods;
 
+/// What [`User`] and [`ClientUser`] have in common, but members do differently.
+macro_rules! account_methods {
+    ($name:ident) => {
+        impl $name {
+            /// The name shown in the client: the global name, or else the username.
+            pub fn display_name(&self) -> &str {
+                $crate::user::UserData::display_name(self)
+            }
+
+            /// The avatar shown in the client: the user's own, or else the default one.
+            pub fn display_avatar(&self) -> Asset {
+                self.avatar().unwrap_or_else(|| self.default_avatar())
+            }
+
+            /// The colour of the name. Always the default colour, as only members have roles.
+            pub fn colour(&self) -> Colour {
+                Colour::default()
+            }
+
+            /// Same as [`colour`](Self::colour).
+            pub fn color(&self) -> Colour {
+                self.colour()
+            }
+
+            /// Whether a message mentions the user, directly or with `@everyone`.
+            pub fn mentioned_in(&self, message: &Message) -> bool {
+                message.mentions_user(self.id)
+            }
+
+            pub(crate) fn http(&self) -> &HTTPClient {
+                &self.state.http
+            }
+            pub(crate) fn decoration(&self) -> Option<&AvatarDecorationData> {
+                self.avatar_decoration_data.as_deref()
+            }
+        }
+    };
+}
+
 impl UserData {
     pub(crate) fn avatar_hash(&self) -> Option<&AssetHash> {
         self.avatar.as_ref()
+    }
+    pub(crate) fn banner_hash(&self) -> Option<&AssetHash> {
+        self.banner.as_ref()
+    }
+    pub(crate) fn primary_guild_data(&self) -> Option<&PrimaryGuildData> {
+        self.primary_guild.as_deref()
+    }
+    pub(crate) fn collectibles_data(&self) -> &[CollectibleData] {
+        &self.collectibles
+    }
+    pub(crate) fn default_avatar_index(&self) -> u64 {
+        match self.discriminator.0 {
+            0 => (self.id >> 22) % 6,
+            discriminator => u64::from(discriminator % 5),
+        }
     }
 }
 
@@ -131,13 +296,29 @@ pub struct User {
 }
 handle!(User => UserData);
 user_methods!(User);
+account_methods!(User);
 
 impl User {
     pub(crate) fn new(state: &State, data: Arc<UserData>) -> Self {
         Self { state: state.clone(), data }
     }
-    pub(crate) fn http(&self) -> &crate::http::HTTPClient {
-        &self.state.http
+
+    /// The direct message channel with this user, if it is in the cache.
+    pub fn dm_channel(&self) -> Option<DMChannel> {
+        self.state.dm_channel(self.id)
+    }
+
+    /// Returns the direct message channel with this user, creating it if needed. Sending to the user
+    /// does this by itself.
+    pub async fn create_dm(&self) -> Result<DMChannel> {
+        self.state.open_dm(self.id).await
+    }
+
+    /// The guilds that the user shares with the bot, as far as the member cache knows.
+    pub fn mutual_guilds(&self) -> Vec<Guild> {
+        let mut guilds = self.state.guilds();
+        guilds.retain(|guild| guild.store.read().members.contains_key(&self.id));
+        guilds
     }
 }
 
@@ -155,7 +336,7 @@ impl fmt::Debug for User {
 #[derive(Clone, Debug, Deserialize)]
 #[non_exhaustive]
 pub struct ClientUserData {
-    #[serde(skip, default = "ClientUserData::placeholder")]
+    #[serde(skip)]
     pub(crate) user: UserData,
     /// Whether the email address is verified.
     #[serde(default)]
@@ -169,21 +350,6 @@ pub struct ClientUserData {
 }
 
 impl ClientUserData {
-    fn placeholder() -> UserData {
-        UserData {
-            id: 0,
-            name: String::new(),
-            global_name: None,
-            discriminator: Discriminator(0),
-            bot: true,
-            system: false,
-            avatar: None,
-            banner: None,
-            accent_color: None,
-            public_flags: 0,
-        }
-    }
-
     pub(crate) fn from_json(text: &str) -> serde_json::Result<Self> {
         let mut data: Self = serde_json::from_str(text)?;
         data.user = serde_json::from_str(text)?;
@@ -206,10 +372,43 @@ pub struct ClientUser {
 }
 handle!(ClientUser => ClientUserData);
 user_methods!(ClientUser);
+account_methods!(ClientUser);
 
 impl ClientUser {
-    pub(crate) fn http(&self) -> &crate::http::HTTPClient {
-        &self.state.http
+    /// The guilds that the bot is in.
+    pub fn mutual_guilds(&self) -> Vec<Guild> {
+        self.state.guilds()
+    }
+
+    /// Changes the bot's own profile and returns the new version of it.
+    pub fn edit(&self) -> EditClientUser {
+        EditClientUser::new(self.state.clone())
+    }
+}
+
+builder! {
+    /// The request made by [`ClientUser::edit`].
+    pub struct EditClientUser => ClientUser {
+        [state: State]
+        /// Changes the username.
+        username: [into] String,
+        /// Changes the avatar to a PNG, JPEG, GIF or WebP image. `None` removes it.
+        avatar: [nullable] Vec<u8>,
+        /// Changes the profile banner to an image. `None` removes it.
+        banner: [nullable] Vec<u8>,
+    }
+}
+
+impl EditClientUser {
+    async fn run(self) -> Result<ClientUser> {
+        let mut payload = JsonMap::new();
+        payload
+            .opt("username", &self.username)
+            .opt("avatar", &image_field(self.avatar)?)
+            .opt("banner", &image_field(self.banner)?);
+        let raw: Box<RawValue> = self.state.http.request(route!(PATCH "/users/@me").body(payload)).await?;
+        let data = Arc::new(ClientUserData::from_json(raw.get())?);
+        Ok(ClientUser { state: self.state, data })
     }
 }
 

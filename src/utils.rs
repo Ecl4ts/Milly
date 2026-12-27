@@ -119,6 +119,11 @@ pub(crate) fn image_to_base64_data(data: &[u8]) -> Result<String> {
     Ok(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(data)))
 }
 
+/// The JSON value of an image argument that can be left out or set to `None`.
+pub(crate) fn image_field(data: Option<Option<Vec<u8>>>) -> Result<Option<Option<String>>> {
+    data.map(|data| data.as_deref().map(image_to_base64_data).transpose()).transpose()
+}
+
 /// What [`find`] and [`as_chunks`] accept: everything that can be iterated, and [`AsyncIterator`]s.
 pub trait Iterable: Sized {
     /// The type of the elements.
@@ -891,6 +896,33 @@ impl<T> IntoNullable<T> for T {
         Some(self)
     }
 }
+/// A keyword argument that takes a model, an ID or `None`: `edit().afk_channel(None)`.
+///
+/// `M` is the usual type of the model, so that a plain `None` needs no type.
+pub trait IntoNullableId<M> {
+    /// Gets the ID.
+    fn into_nullable_id(self) -> Option<u64>;
+}
+impl<T: crate::abc::Snowflake, M> IntoNullableId<M> for T {
+    fn into_nullable_id(self) -> Option<u64> {
+        Some(self.id())
+    }
+}
+impl<M: crate::abc::Snowflake> IntoNullableId<M> for Option<M> {
+    fn into_nullable_id(self) -> Option<u64> {
+        self.map(|model| model.id())
+    }
+}
+
+/// A time from now on: `member.timeout(Duration::from_secs(60))`.
+impl IntoNullable<DateTime> for std::time::Duration {
+    fn into_nullable(self) -> Option<DateTime> {
+        // Longer than chrono can count is far more than Discord accepts, so it only has to be refused.
+        let duration = chrono::Duration::from_std(self).unwrap_or(chrono::Duration::MAX);
+        Some(utcnow().checked_add_signed(duration).unwrap_or(DateTime::MAX_UTC))
+    }
+}
+
 impl IntoNullable<String> for &str {
     fn into_nullable(self) -> Option<String> {
         Some(self.to_owned())

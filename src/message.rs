@@ -433,6 +433,10 @@ impl Message {
         self.edited_timestamp
     }
 
+    pub(crate) fn mentions_user(&self, user_id: u64) -> bool {
+        self.mention_everyone || self.data.mentions.iter().any(|mention| mention.user.id == user_id)
+    }
+
     /// The users that the message mentions, as members if it was sent in a guild. In direct messages
     /// they are always users.
     ///

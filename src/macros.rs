@@ -273,12 +273,14 @@ macro_rules! builder {
     (@ty set $t:ty) => { $t };
     (@ty into $t:ty) => { $t };
     (@ty nullable $t:ty) => { Option<$t> };
+    (@ty nullable_id $t:ty) => { Option<u64> };
     (@ty list $t:ty) => { Vec<$t> };
     (@ty id $t:ty) => { $t };
     (@ty ids $t:ty) => { Vec<$t> };
     (@setter set, [$($a:tt)*], $f:ident, $t:ty) => { $($a)* pub fn $f(mut self, $f: $t) -> Self { self.$f = Some($f); self } };
     (@setter into, [$($a:tt)*], $f:ident, $t:ty) => { $($a)* pub fn $f(mut self, $f: impl Into<$t>) -> Self { self.$f = Some($f.into()); self } };
     (@setter nullable, [$($a:tt)*], $f:ident, $t:ty) => { $($a)* pub fn $f(mut self, $f: impl $crate::utils::IntoNullable<$t>) -> Self { self.$f = Some($f.into_nullable()); self } };
+    (@setter nullable_id, [$($a:tt)*], $f:ident, $t:ty) => { $($a)* pub fn $f(mut self, $f: impl $crate::utils::IntoNullableId<$t>) -> Self { self.$f = Some($f.into_nullable_id()); self } };
     (@setter list, [$($a:tt)*], $f:ident, $t:ty) => { $($a)* pub fn $f(mut self, $f: impl IntoIterator<Item = impl Into<$t>>) -> Self { self.$f = Some($f.into_iter().map(Into::into).collect()); self } };
     (@setter id, [$($a:tt)*], $f:ident, $t:ty) => { $($a)* pub fn $f(mut self, $f: impl $crate::abc::Snowflake) -> Self { self.$f = Some($f.id()); self } };
     (@setter ids, [$($a:tt)*], $f:ident, $t:ty) => { $($a)* pub fn $f(mut self, $f: impl IntoIterator<Item = impl $crate::abc::Snowflake>) -> Self { self.$f = Some($f.into_iter().map(|object| object.id()).collect()); self } };

@@ -453,6 +453,74 @@ guild_channels! {
     Forum(ForumChannel => ForumChannelData),
 }
 
+/// A voice or stage channel, as the place where members are connected.
+#[derive(Clone)]
+pub enum VocalGuildChannel {
+    /// A voice channel.
+    Voice(VoiceChannel),
+    /// A stage channel.
+    Stage(StageChannel),
+}
+impl Deref for VocalGuildChannel {
+    type Target = GuildChannelData;
+    fn deref(&self) -> &GuildChannelData {
+        match self {
+            Self::Voice(channel) => channel,
+            Self::Stage(channel) => channel,
+        }
+    }
+}
+handle!(@id VocalGuildChannel);
+impl fmt::Display for VocalGuildChannel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.name)
+    }
+}
+impl fmt::Debug for VocalGuildChannel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Voice(channel) => channel.fmt(f),
+            Self::Stage(channel) => channel.fmt(f),
+        }
+    }
+}
+impl From<VoiceChannel> for VocalGuildChannel {
+    fn from(channel: VoiceChannel) -> Self {
+        Self::Voice(channel)
+    }
+}
+impl From<StageChannel> for VocalGuildChannel {
+    fn from(channel: StageChannel) -> Self {
+        Self::Stage(channel)
+    }
+}
+impl From<VocalGuildChannel> for GuildChannel {
+    fn from(channel: VocalGuildChannel) -> Self {
+        match channel {
+            VocalGuildChannel::Voice(channel) => channel.into(),
+            VocalGuildChannel::Stage(channel) => channel.into(),
+        }
+    }
+}
+impl crate::abc::GuildChannel for VocalGuildChannel {
+    fn guild(&self) -> &Guild {
+        match self {
+            Self::Voice(channel) => &channel.guild,
+            Self::Stage(channel) => &channel.guild,
+        }
+    }
+    fn channel_data(&self) -> &GuildChannelData {
+        self
+    }
+    fn from_guild_channel(channel: GuildChannel) -> Option<Self> {
+        match channel {
+            GuildChannel::Voice(channel) => Some(Self::Voice(channel)),
+            GuildChannel::Stage(channel) => Some(Self::Stage(channel)),
+            _ => None,
+        }
+    }
+}
+
 impl GuildChannelKind {
     /// Picks the right type, or `None` for types that do not live in a guild or are unknown.
     pub(crate) fn from_payload(payload: ChannelPayload) -> Option<Self> {

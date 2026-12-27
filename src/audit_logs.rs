@@ -76,6 +76,11 @@ impl<T: Snowflake> PartialEq for OrObject<T> {
     }
 }
 impl<T: Snowflake> Eq for OrObject<T> {}
+impl<T: Snowflake> std::hash::Hash for OrObject<T> {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.id().hash(state);
+    }
+}
 
 /// Models that Discord sends along with a page of entries.
 #[derive(Default)]

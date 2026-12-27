@@ -6,9 +6,8 @@ use std::sync::Arc;
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
-use crate::guild::GuildData;
-use crate::internal::{self, JsonMap, RwLock};
-use crate::state::{CachedGuild, State, from_json};
+use crate::internal::{self, JsonMap};
+use crate::state::{State, from_json};
 use crate::user::{User, UserData};
 use crate::utils::DateTime;
 use crate::utils::{image_to_base64_data, resolve_template};
@@ -81,20 +80,12 @@ impl AsRef<str> for Template {
     }
 }
 
-/// Builds a guild that is not in the cache. Templates give its ID separately.
-fn detached_guild(state: &State, raw: &str, id: Option<u64>) -> Result<Guild> {
-    let mut data: GuildData = from_json(raw)?;
-    data.id = id.unwrap_or(data.id);
-    let store = state.guild_store(&data, raw)?;
-    Ok(state.guild(&CachedGuild { data: Arc::new(data), store: Arc::new(RwLock::new(store)) }))
-}
-
 impl Template {
     fn from_json(state: &State, raw: &RawValue) -> Result<Self> {
         let payload: TemplatePayload = from_json(raw.get())?;
         let source = payload.serialized_source_guild.get();
         let data = TemplateData {
-            source_guild: detached_guild(state, source, Some(payload.source_guild_id))?,
+            source_guild: Guild::detached(state, source, Some(payload.source_guild_id))?,
             code: payload.code,
             uses: payload.usage_count,
             name: payload.name,
@@ -170,7 +161,7 @@ impl CreateGuildFromTemplate {
         let route = route!(POST "/guilds/templates/{code}", code = &self.template.code);
         let state = &self.template.state;
         let data: Box<RawValue> = state.http.request(route.body(payload)).await?;
-        detached_guild(state, data.get(), None)
+        Guild::detached(state, data.get(), None)
     }
 }
 

@@ -253,9 +253,14 @@ fn base_permissions(
     base
 }
 
+/// What a member can do in a guild, without regard to channels.
+pub(crate) fn guild_permissions(guild: &Guild, member: &MemberData) -> Permissions {
+    base_permissions(guild, &guild.store.read(), guild.state.self_id(), &[], &Subject::member(member))
+}
+
 fn base_permissions_for(channel: &AnyGuildChannel, target: &OverwriteTarget) -> Permissions {
     let guild = channel.guild();
-    let self_id = guild.state.user.read().as_ref().map(|user| user.id);
+    let self_id = guild.state.self_id();
     let store = guild.store.read();
     let subject = match target {
         OverwriteTarget::Role(role) => Subject::role(role),
@@ -281,7 +286,7 @@ pub(crate) fn thread_permissions(parent: &AnyGuildChannel, target: &OverwriteTar
 
 /// The cached members who can see a channel.
 pub(crate) fn members_who_can_read(guild: &Guild, channel: &GuildChannelData) -> Vec<Member> {
-    let self_id = guild.state.user.read().as_ref().map(|user| user.id);
+    let self_id = guild.state.self_id();
     let store = guild.store.read();
     let can_read = |member: &&Arc<MemberData>| {
         let base = base_permissions(guild, &store, self_id, &channel.overwrites, &Subject::member(member));

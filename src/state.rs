@@ -290,16 +290,20 @@ impl ConnectionState {
         }
     }
 
-    /// Returns the direct message channel with a user, creating it if needed.
-    pub(crate) async fn open_dm(self: &Arc<Self>, user_id: u64) -> Result<DMChannel> {
-        let existing = self.cache.private_channels.lock().iter().find_map(|channel| match channel {
+    /// The direct message channel with a user, if it is in the cache.
+    pub(crate) fn dm_channel(self: &Arc<Self>, user_id: u64) -> Option<DMChannel> {
+        self.cache.private_channels.lock().iter().find_map(|channel| match channel {
             PrivateChannelData::DM(dm) if dm.recipients.first().is_some_and(|r| r.id == user_id) => {
-                Some(dm.clone())
+                Some(DMChannel { state: self.clone(), data: dm.clone() })
             }
             _ => None,
-        });
-        if let Some(data) = existing {
-            return Ok(DMChannel { state: self.clone(), data });
+        })
+    }
+
+    /// Returns the direct message channel with a user, creating it if needed.
+    pub(crate) async fn open_dm(self: &Arc<Self>, user_id: u64) -> Result<DMChannel> {
+        if let Some(channel) = self.dm_channel(user_id) {
+            return Ok(channel);
         }
         let body = serde_json::json!({ "recipient_id": user_id.to_string() });
         let payload: ChannelPayload =
@@ -509,6 +513,10 @@ impl ConnectionState {
         })
     }
 
+    pub(crate) fn self_id(&self) -> Option<u64> {
+        self.user.read().as_ref().map(|user| user.id)
+    }
+
     /// Builds the inside of a guild from a full guild object.
     pub(crate) fn guild_store(&self, guild: &GuildData, raw: &str) -> serde_json::Result<GuildStore> {
         #[derive(Deserialize)]
@@ -535,6 +543,8 @@ impl ConnectionState {
             soundboard_sounds: Vec<crate::SoundboardSoundData>,
             #[serde(deserialize_with = "internal::lenient")]
             presences: Vec<PresencePayload>,
+            #[serde(deserialize_with = "internal::lenient")]
+            voice_states: Vec<crate::member::VoiceStateData>,
             member_count: Option<u32>,
             large: Option<bool>,
         }
@@ -572,10 +582,17 @@ impl ConnectionState {
         store.stage_instances = contents.stage_instances.into_iter().map(|s| (s.id, Arc::new(s))).collect();
         store.soundboard_sounds =
             contents.soundboard_sounds.into_iter().map(|s| (s.id, Arc::new(s))).collect();
+        // Without a channel, the user is not connected.
+        store.voice_states = contents
+            .voice_states
+            .into_iter()
+            .filter(|voice| voice.channel_id.is_some())
+            .map(|voice| (voice.user_id, Arc::new(voice)))
+            .collect();
         let mut presences: IdMap<_> =
             contents.presences.into_iter().map(|p| (p.user.id, p.into_presence())).collect();
         let cache_flags = self.options.read().member_cache_flags();
-        let self_id = self.user.read().as_ref().map(|user| user.id);
+        let self_id = self.self_id();
         for mut member in contents.members {
             let Some(user) = member.user.take() else { continue };
             if cache_flags.joined || Some(user.id) == self_id {
