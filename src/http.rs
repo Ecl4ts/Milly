@@ -77,7 +77,7 @@ impl Route {
 
     pub(crate) fn param(&mut self, name: &str, value: &dyn Display) {
         let value = value.to_string();
-        self.path = self.path.replace(&format!("{{{name}}}"), &quote(&value, ""));
+        self.path = self.path.replace(&format!("{{{name}}}"), &quote(&value, "@"));
         if matches!(name, "channel_id" | "guild_id" | "webhook_id" | "webhook_token") {
             if !self.major.is_empty() {
                 self.major.push('+');

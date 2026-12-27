@@ -65,7 +65,7 @@ fn automod_values_convert_to_json() {
 #[tokio::test]
 async fn automod_rules() {
     let world = common::world(vec![data::guild()]).await;
-    let (guild, mock) = (world.guild(), &world.mock);
+    let (guild, mock): (Guild, _) = (world.guild(), &world.mock);
     let json = json!({
         "id": "60", "guild_id": "3000", "name": "Words", "creator_id": "2000", "event_type": 1, "trigger_type": 1,
         "trigger_metadata": { "keyword_filter": ["bad"], "regex_patterns": [], "allow_list": [] },

@@ -179,7 +179,7 @@ async fn bans_are_paged() {
         let last = if first == 1 { 1000 } else { 1010 };
         Reply::json((first..=last).map(ban).collect())
     });
-    let bans = world.guild().bans().limit(None).await.unwrap();
+    let bans: Vec<discord::BanEntry> = world.guild().bans().limit(None).await.unwrap();
     assert_eq!((bans.len(), bans[1009].user.id), (1010, 1010));
     let requests = world.mock.requests_to("GET", "/guilds/{g}/bans");
     assert_eq!(requests.len(), 2);
@@ -226,7 +226,7 @@ async fn pruning_and_bulk_bans() {
     assert!(estimate.query.contains("days=7") && estimate.query.contains("include_roles=5000"));
     assert_eq!(guild.prune_members(7).compute_prune_count(false).await.unwrap(), None);
     mock.expect("POST", "/guilds/{g}/prune").await;
-    let result = guild.bulk_ban([1, 2]).await.unwrap();
+    let result: discord::BulkBanResult = guild.bulk_ban([1, 2]).await.unwrap();
     assert_eq!((result.banned[0].id, result.failed[0].id), (1, 2));
     let body = mock.expect("POST", "/guilds/{g}/bulk-ban").await.json();
     assert_eq!(body, json!({ "user_ids": ["1", "2"], "delete_message_seconds": 86400 }));

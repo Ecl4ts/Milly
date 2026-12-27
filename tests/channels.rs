@@ -377,7 +377,7 @@ async fn widgets_and_previews() {
         }))
     });
 
-    let widget = world.guild().widget().await.unwrap();
+    let widget: discord::Widget = world.guild().widget().await.unwrap();
     assert_eq!(widget.to_string(), "https://discord.com/api/guilds/3000/widget.json");
     assert_eq!((widget.name.as_str(), widget.presence_count, widget.channels.len()), ("Home", 2, 1));
     assert_eq!(widget.invite_url(), Some("https://discord.com/invite/abc"));
