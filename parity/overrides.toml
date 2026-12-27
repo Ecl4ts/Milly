@@ -236,6 +236,7 @@ rust = "discord::app_commands::TranslationContextLocation::Elsewhere"
 reason = "`Other(raw)` is the variant for unknown values in every enum of this library."
 
 [tests]
+"discord.ext.commands.Flag.cast_to_dict" = "tests/flags.rs::flags_describe_themselves"
 # "discord.Example.name" = "tests/example.rs::test_name"
 "discord.VoiceProtocol" = "tests/voice.rs::a_voice_protocol_of_ones_own"
 "discord.VoiceProtocol.cleanup" = "tests/voice.rs::a_voice_protocol_of_ones_own"

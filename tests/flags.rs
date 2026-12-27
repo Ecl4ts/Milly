@@ -60,8 +60,9 @@ async fn unions_and_literals() {
     assert_eq!(world.say("!amount yes").await, "Yes(true)");
     let error = world.fail("!amount lots").await;
     assert_eq!(error.to_string(), "Could not convert \"amount\" into int or bool.");
-    let CommandError::BadUnionArgument { param, errors, .. } = error else { panic!("{error:?}") };
+    let CommandError::BadUnionArgument { param, errors, converters, .. } = error else { panic!("{error:?}") };
     assert_eq!((param.name(), errors.len()), ("amount", 2));
+    assert_eq!(converters, ["int", "bool"]);
 
     assert_eq!(world.say("!choose buy").await, "Buy");
     assert_eq!(world.say("!choose no_deal").await, "NoDeal");
@@ -72,8 +73,10 @@ async fn unions_and_literals() {
         error.to_string(),
         "Could not convert \"choice\" into the literal 'buy', 'no_deal', -3, or True."
     );
-    let CommandError::BadLiteralArgument { errors, argument, .. } = error else { panic!("{error:?}") };
-    assert_eq!((errors.len(), argument.as_str()), (2, "sell"));
+    let CommandError::BadLiteralArgument { errors, argument, literals, .. } = error else {
+        panic!("{error:?}")
+    };
+    assert_eq!((errors.len(), argument.as_str(), literals.len()), (2, "sell", 4));
     assert_eq!(world.bot.get_command("choose").unwrap().signature(), "<\"buy\"|\"no_deal\"|-3|True>");
 }
 
@@ -133,7 +136,9 @@ async fn flags_are_read_by_name() {
     assert_eq!((flag.name.as_str(), values.len()), ("tag", 3));
     let error = world.flag_error("!search x count: many tag: a").await;
     assert_eq!(error.to_string(), "Could not convert to 'int' for flag 'max-count'");
-    assert!(matches!(error, FlagError::BadFlagArgument { argument, .. } if argument == "many"));
+    let FlagError::BadFlagArgument { flag, argument, original } = error else { panic!("{error:?}") };
+    assert_eq!((flag.attribute, argument.as_str()), ("limit", "many"));
+    assert!(matches!(*original, CommandError::BadArgument(BadArgument::Message(_))), "{original:?}");
     let error = world.flag_error("!search x count: 1").await;
     assert_eq!(error.to_string(), "Flag 'tag' is required and missing");
     assert!(matches!(error, FlagError::MissingRequiredFlag { .. }));
@@ -176,4 +181,27 @@ fn flags_know_their_options() {
     let error = Shape::parse_flags("what", false).unwrap_err();
     assert_eq!(error.to_string(), "Too many arguments passed to Shape");
     assert!(Shape::parse_flags("what", true).unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn flags_describe_themselves() {
+    use discord::ext::commands::{Converter, Flag, FlagConverter, run_converters};
+
+    let flags: &[Flag] = Search::get_flags();
+    let flag = |name: &str| flags.iter().find(|flag| flag.name == name).unwrap();
+    let limit = flag("max-count");
+    assert_eq!((limit.attribute, &limit.aliases[..]), ("limit", &["count".to_owned(), "c".to_owned()][..]));
+    assert_eq!(limit.description.as_deref(), Some("How many results to show."));
+    assert_eq!((limit.annotation.name, limit.max_args, limit.required), ("int", 1, false));
+    assert!(flag("text").positional && flag("text").required && !limit.positional);
+    assert!(flag("order").override_ && !limit.override_);
+    assert_eq!(flag("tag").max_args, 2);
+
+    let mut world = world(vec![data::guild()]).await;
+    let message = world.event::<events::Message>("MESSAGE_CREATE", data::message(1, "hi")).await;
+    let ctx = world.bot.get_context(&message).await.unwrap();
+    let found = Search::convert(&ctx, "cats tag: a").await.unwrap();
+    assert_eq!((found.text.as_str(), found.limit), ("cats", 5));
+    let shape: Shape = run_converters(&ctx, "--points 1 2 3 --labels a 1").await.unwrap();
+    assert_eq!((shape.points.0, shape.labels["a"]), (vec![1, 2, 3], 1));
 }

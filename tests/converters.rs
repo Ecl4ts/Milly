@@ -243,3 +243,76 @@ async fn plain_values_are_converted_and_checked() {
         "value must be between 2 and 4 characters but received 5 characters"
     );
 }
+
+#[tokio::test]
+async fn every_refusal_has_its_own_error() {
+    use discord::ext::commands::{BadArgument, run_converters};
+
+    let mut world = world(vec![guild()]).await;
+    world.mock.on("GET", "/invites/{code}", |_| Reply::error(404, 10006, "Unknown Invite"));
+    world.mock.on("GET", "/channels/{id}/messages/{id}", |_| Reply::error(404, 10008, "Unknown Message"));
+    world.mock.on("GET", "/users/{id}", |_| Reply::error(404, 10013, "Unknown User"));
+    let message = world.event::<events::Message>("MESSAGE_CREATE", text("!text_channel x")).await;
+    let ctx = world.bot.get_context(&message).await.unwrap();
+
+    macro_rules! refused {
+        ($($type:ty, $text:expr => $variant:ident;)*) => {$(
+            match run_converters::<$type>(&ctx, $text).await {
+                Err(CommandError::BadArgument(BadArgument::$variant { argument })) => {
+                    assert_eq!(argument, $text)
+                }
+                other => panic!("{} gave {other:?}", stringify!($variant)),
+            }
+        )*};
+    }
+    refused! {
+        Object, "x" => ObjectNotFound;
+        User, "nobody" => UserNotFound;
+        Message, "300000000000000009" => MessageNotFound;
+        TextChannel, "nowhere" => ChannelNotFound;
+        Thread, "nowhere" => ThreadNotFound;
+        Colour, "nocolour" => BadColourArgument;
+        Role, "norole" => RoleNotFound;
+        Invite, "noinvite" => BadInviteArgument;
+        Guild, "noguild" => GuildNotFound;
+        Emoji, "noemoji" => EmojiNotFound;
+        PartialEmoji, "noemoji" => PartialEmojiConversionFailure;
+        GuildSticker, "nosticker" => GuildStickerNotFound;
+        ScheduledEvent, "noevent" => ScheduledEventNotFound;
+        SoundboardSound, "nosound" => SoundboardSoundNotFound;
+        bool, "maybe" => BadBoolArgument;
+        Timestamp, "noon" => BadTimestampArgument;
+    }
+    assert!(run_converters::<bool>(&ctx, "Yes").await.unwrap());
+    assert_eq!(run_converters::<Range<i32, 1, 6>>(&ctx, "4").await.unwrap().0, 4);
+    assert_eq!(&*run_converters::<clean_content>(&ctx, "plain").await.unwrap(), "plain");
+}
+
+#[tokio::test]
+async fn converters_can_be_called_directly() {
+    use discord::ext::commands::{BadArgument, Converter, Greedy};
+
+    #[commands::command]
+    async fn add(ctx: Context, numbers: Greedy<i64>, #[rest] note: String) {
+        ctx.send(format!("{} {note}", numbers.0.iter().sum::<i64>())).await?;
+    }
+
+    let mut world = world(vec![guild()]).await;
+    world.bot.add_command(add).unwrap();
+    assert_eq!(world.say("!add 1 2 3 apples").await, "6 apples");
+
+    world.mock.on("GET", "/channels/{id}/messages/{id}", |_| Reply::error(403, 50001, "Missing Access"));
+    let message = world.event::<events::Message>("MESSAGE_CREATE", text("hi")).await;
+    let ctx = world.bot.get_context(&message).await.unwrap();
+    match Message::convert(&ctx, "300000000000000009").await.unwrap_err().downcast_ref() {
+        Some(CommandError::BadArgument(BadArgument::ChannelNotReadable { argument })) => {
+            assert_eq!(argument.id(), TEXT)
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(Range::<i64, 1, 5>::convert(&ctx, "4").await.unwrap().0, 4);
+    assert!(Range::<i64, 1, 5>::convert(&ctx, "9").await.is_err());
+    assert_eq!(Timestamp::convert(&ctx, "<t:60>").await.unwrap().0.timestamp(), 60);
+    let clean = <clean_content>::convert(&ctx, &format!("<@{BOB}>")).await.unwrap();
+    assert_eq!(clean.0, "@Bobby");
+}
