@@ -1,6 +1,6 @@
 //! Everything a bot usually needs: `use discord::prelude::*;`.
 
-pub use crate::abc::{self, Messageable, Snowflake};
+pub use crate::abc::{self, GuildChannel as _, Messageable, PrivateChannel as _, Snowflake};
 pub use crate::app_commands;
 pub use crate::events;
 pub use crate::ext::commands::{self, Bot, BucketType, CommandError, Context};

@@ -1225,6 +1225,15 @@ str_enum! {
 }
 
 int_enum! {
+    /// Represents the type of purchase that a message announces.
+    display qualified;
+    pub enum PurchaseNotificationType {
+        /// A product of the guild was bought.
+        GuildProductPurchase = 0 => "guild_product_purchase",
+    }
+}
+
+int_enum! {
     /// Represents the type of webhook that can be received.
     display qualified;
     pub enum WebhookType {

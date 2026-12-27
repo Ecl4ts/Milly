@@ -146,3 +146,21 @@ async fn a_lost_connection_is_resumed() {
     gateway.event("RESUMED", json!({})).await;
     gateway.close(4004).await;
 }
+
+#[tokio::test]
+async fn start_ends_when_reconnecting_is_useless_or_off() {
+    let mock = Mock::start().await;
+    let client = Client::new(Intents::default()).api_base(mock.api_base()).gateway_url(mock.gateway_url());
+    let runner = client.clone();
+    let starting = tokio::spawn(async move { runner.start("token").await });
+    mock.session(vec![data::guild()]).await.close(4004).await;
+    let result = tokio::time::timeout(Duration::from_secs(10), starting).await.expect("still running");
+    assert!(matches!(result.unwrap(), Err(discord::Error::ConnectionClosed(closed)) if closed.code == 4004));
+    assert!(client.is_closed());
+
+    // Nothing listens there.
+    let client = Client::new(Intents::default()).api_base(mock.api_base()).gateway_url("ws://127.0.0.1:1");
+    let starting = client.start("token").reconnect(false).into_future();
+    assert!(tokio::time::timeout(Duration::from_secs(10), starting).await.expect("still running").is_err());
+    assert!(client.is_closed());
+}

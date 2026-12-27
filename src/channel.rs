@@ -9,10 +9,11 @@ use serde::Deserialize;
 
 use crate::enums::{ChannelType, VideoQualityMode};
 use crate::internal;
+use crate::internal::JsonMap;
 use crate::state::State;
 use crate::threads::Thread;
 use crate::user::{User, UserData};
-use crate::{Guild, Object};
+use crate::{ChannelFlags, EmojiInputType, Guild, Object, PartialEmoji};
 
 /// An ID that changes in place, such as the last message of a channel. Zero means none.
 #[derive(Debug, Default)]
@@ -76,6 +77,102 @@ pub(crate) struct DefaultReactionData {
     #[serde(default)]
     pub(crate) emoji_name: Option<String>,
 }
+
+/// Forums store an emoji as `emoji_id` and `emoji_name`, of which one is null. Discord sends the ID 0
+/// for "no custom emoji".
+fn forum_emoji(id: Option<u64>, name: Option<&str>) -> Option<PartialEmoji> {
+    let id = id.filter(|id| *id != 0);
+    let name = name.unwrap_or_default();
+    (id.is_some() || !name.is_empty()).then(|| PartialEmoji { id, ..PartialEmoji::new(name) })
+}
+
+/// The reverse of [`forum_emoji`].
+pub(crate) fn forum_emoji_json(emoji: Option<&PartialEmoji>) -> serde_json::Value {
+    let mut payload = JsonMap::new();
+    let id = emoji.and_then(|emoji| emoji.id);
+    payload.put("emoji_id", id.map(|id| id.to_string()));
+    payload.put("emoji_name", emoji.filter(|_| id.is_none()).map(|emoji| &emoji.name));
+    payload.into()
+}
+
+impl DefaultReactionData {
+    pub(crate) fn emoji(&self) -> Option<PartialEmoji> {
+        forum_emoji(self.emoji_id, self.emoji_name.as_deref())
+    }
+}
+
+/// A tag that can be applied to threads in a [`ForumChannel`].
+///
+/// ```
+/// use discord::ForumTag;
+/// let tag = ForumTag::new("Solved").emoji("✅").moderated(true);
+/// assert_eq!(tag.to_string(), "Solved");
+/// ```
+#[derive(Clone, Default)]
+#[non_exhaustive]
+pub struct ForumTag {
+    /// The ID of the tag. 0 if you created it yourself and it is not on Discord yet.
+    pub id: u64,
+    /// The name, up to 20 characters.
+    pub name: String,
+    /// Whether only moderators with the `manage_threads` permission can add or remove the tag.
+    pub moderated: bool,
+    /// The emoji shown next to the name.
+    pub emoji: Option<PartialEmoji>,
+}
+
+impl ForumTag {
+    /// Creates a tag, to pass to a request such as `forum.edit().available_tags(...)`.
+    pub fn new(name: impl Into<String>) -> Self {
+        Self { name: name.into(), ..Self::default() }
+    }
+
+    /// Sets the emoji shown next to the name.
+    #[must_use]
+    pub fn emoji(mut self, emoji: impl Into<EmojiInputType>) -> Self {
+        self.emoji = Some(emoji.into().into());
+        self
+    }
+
+    /// Sets whether only moderators can add or remove the tag.
+    #[must_use]
+    pub fn moderated(mut self, moderated: bool) -> Self {
+        self.moderated = moderated;
+        self
+    }
+
+    pub(crate) fn from_data(data: &ForumTagData) -> Self {
+        Self {
+            id: data.id,
+            name: data.name.clone(),
+            moderated: data.moderated,
+            emoji: forum_emoji(data.emoji_id, data.emoji_name.as_deref()),
+        }
+    }
+
+    /// Converts to Discord's JSON.
+    pub fn to_dict(&self) -> serde_json::Value {
+        let mut payload = forum_emoji_json(self.emoji.as_ref());
+        payload["name"] = self.name.as_str().into();
+        payload["moderated"] = self.moderated.into();
+        if self.id != 0 {
+            payload["id"] = self.id.to_string().into();
+        }
+        payload
+    }
+}
+impl fmt::Display for ForumTag {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.name)
+    }
+}
+impl fmt::Debug for ForumTag {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self { id, name, moderated, emoji } = self;
+        write!(f, "<ForumTag id={id} name={name:?} emoji={emoji:?} moderated={moderated}>")
+    }
+}
+handle!(@id ForumTag);
 
 /// Any channel object, with the fields of every channel type.
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -313,6 +410,17 @@ macro_rules! guild_channels {
             DM(DMChannel),
             /// A group direct message.
             Group(GroupChannel),
+        }
+        impl Channel {
+            /// The name of the channel's type, for messages to the user.
+            pub(crate) fn kind_name(&self) -> &'static str {
+                match self {
+                    $( Self::$variant(_) => stringify!($name), )*
+                    Self::Thread(_) => "Thread",
+                    Self::DM(_) => "DMChannel",
+                    Self::Group(_) => "GroupChannel",
+                }
+            }
         }
         impl Deref for Channel {
             type Target = Object;
@@ -562,5 +670,110 @@ impl Channel {
             Self::DM(c) => &c.state,
             Self::Group(c) => &c.state,
         }
+    }
+}
+
+impl Channel {
+    /// The guild of the channel, or `None` for private channels.
+    pub fn guild(&self) -> Option<&Guild> {
+        match self {
+            Self::Text(c) => Some(&c.guild),
+            Self::Voice(c) => Some(&c.guild),
+            Self::Stage(c) => Some(&c.guild),
+            Self::Category(c) => Some(&c.guild),
+            Self::Forum(c) => Some(&c.guild),
+            Self::Thread(c) => Some(&c.guild),
+            Self::DM(_) | Self::Group(_) => None,
+        }
+    }
+}
+
+macro_rules! guild_channel_traits {
+    ($($variant:ident($name:ident)),*) => { $(
+        impl crate::abc::GuildChannel for $name {
+            fn guild(&self) -> &Guild { &self.guild }
+            fn channel_data(&self) -> &GuildChannelData { &self.data }
+            fn from_guild_channel(channel: GuildChannel) -> Option<Self> {
+                match channel { GuildChannel::$variant(channel) => Some(channel), _ => None }
+            }
+        }
+    )*
+        /// Fails with the original channel for threads and private channels.
+        impl TryFrom<Channel> for GuildChannel {
+            type Error = Channel;
+            fn try_from(channel: Channel) -> Result<Self, Channel> {
+                match channel { $( Channel::$variant(c) => Ok(Self::$variant(c)), )* other => Err(other) }
+            }
+        }
+        impl GuildChannel {
+            /// The form in which the cache stores the channel.
+            pub(crate) fn to_cached(&self) -> GuildChannelKind {
+                match self { $( Self::$variant(c) => GuildChannelKind::$variant(c.data.clone()) ),* }
+            }
+        }
+    };
+}
+guild_channel_traits!(
+    Text(TextChannel),
+    Voice(VoiceChannel),
+    Stage(StageChannel),
+    Category(CategoryChannel),
+    Forum(ForumChannel)
+);
+impl crate::abc::GuildChannel for GuildChannel {
+    fn guild(&self) -> &Guild {
+        self.guild()
+    }
+    fn channel_data(&self) -> &GuildChannelData {
+        self
+    }
+    fn from_guild_channel(channel: GuildChannel) -> Option<Self> {
+        Some(channel)
+    }
+}
+
+impl GuildChannelData {
+    /// The type of the channel.
+    pub fn type_(&self) -> ChannelType {
+        self.kind
+    }
+
+    /// Whether the channel is age-restricted.
+    pub fn is_nsfw(&self) -> bool {
+        self.nsfw
+    }
+}
+
+impl TextChannelData {
+    /// Whether this is a news channel, also called an announcement channel.
+    pub fn is_news(&self) -> bool {
+        self.common.kind == ChannelType::News
+    }
+}
+
+impl ForumChannelData {
+    /// The flags of the forum.
+    pub fn flags(&self) -> ChannelFlags {
+        ChannelFlags::from_value(self.common.flags as _)
+    }
+
+    /// Whether this is a media channel, which is a forum made for images and videos.
+    pub fn is_media(&self) -> bool {
+        self.common.kind == ChannelType::Media
+    }
+
+    /// The tags that threads in the forum can have.
+    pub fn available_tags(&self) -> Vec<ForumTag> {
+        self.available_tags.iter().map(ForumTag::from_data).collect()
+    }
+
+    /// Looks up a tag by its ID.
+    pub fn get_tag(&self, tag_id: u64) -> Option<ForumTag> {
+        self.available_tags.iter().find(|tag| tag.id == tag_id).map(ForumTag::from_data)
+    }
+
+    /// The emoji that is offered as the first reaction to a thread.
+    pub fn default_reaction_emoji(&self) -> Option<PartialEmoji> {
+        self.default_reaction_emoji.as_ref()?.emoji()
     }
 }

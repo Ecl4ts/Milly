@@ -13,7 +13,7 @@ use tokio::sync::{mpsc, watch};
 
 use crate::channel::*;
 use crate::client::Client;
-use crate::enums::{InteractionType, Status};
+use crate::enums::{ChannelType, InteractionType, MessageType, Status};
 use crate::events::{self, Dispatcher, Event};
 use crate::flags::{Intents, MemberCacheFlags};
 use crate::gateway::Shard;
@@ -22,9 +22,10 @@ use crate::http::{HTTPClient, HTTPOptions};
 use crate::internal::{self, IdMap, Mutex, RwLock};
 use crate::member::MemberPayload;
 use crate::message::{Message, MessageData};
+use crate::presences::PresencePayload;
 use crate::role::RoleData;
 use crate::shard::ShardManager;
-use crate::threads::ThreadData;
+use crate::threads::{Thread, ThreadData};
 use crate::user::{ClientUser, ClientUserData, User, UserData};
 use crate::{Interaction, Object, Result};
 
@@ -310,7 +311,11 @@ impl ConnectionState {
     }
 
     pub(crate) fn store_user(&self, user: UserData) -> Arc<UserData> {
-        let user = Arc::new(user);
+        self.intern_user(Arc::new(user))
+    }
+
+    /// Puts a user into the cache and returns the cached copy, so that equal users share their memory.
+    pub(crate) fn intern_user(&self, user: Arc<UserData>) -> Arc<UserData> {
         // Without the members intent there would be no way to notice changes, so discord.py does not
         // cache users either.
         let options = self.options.read();
@@ -328,6 +333,25 @@ impl ConnectionState {
             messages.pop_front();
         }
         messages.push_back(message);
+    }
+
+    /// Returns a cached message.
+    pub(crate) fn get_message(self: &Arc<Self>, id: u64) -> Option<Message> {
+        self.find_message(|message| message.id == id)
+    }
+
+    /// Returns the newest cached message for which `check` is true.
+    pub(crate) fn find_message(self: &Arc<Self>, check: impl Fn(&MessageData) -> bool) -> Option<Message> {
+        let data = self.cache.messages.lock().iter().rev().find(|message| check(message)).cloned()?;
+        Some(Message::resolve(self, data))
+    }
+
+    /// Changes a cached message in place. Handles that already exist keep the old state.
+    pub(crate) fn change_message(self: &Arc<Self>, id: u64, change: impl FnOnce(&mut MessageData)) {
+        let mut messages = self.cache.messages.lock();
+        if let Some(message) = messages.iter_mut().rev().find(|message| message.id == id) {
+            change(Arc::make_mut(message));
+        }
     }
 
     pub(crate) fn clear(&self) {
@@ -453,6 +477,38 @@ impl ConnectionState {
         Ok(())
     }
 
+    /// Reads any channel object. The guild it is in does not have to be cached.
+    pub(crate) fn channel_from_json(self: &Arc<Self>, raw: &str) -> Result<Channel> {
+        let payload: ChannelPayload = serde_json::from_str(raw)?;
+        let recipients = |users: Vec<UserData>| users.into_iter().map(|user| self.store_user(user)).collect();
+        let object = Object::new(payload.id);
+        let guild = || {
+            let id = payload.guild_id.unwrap_or_default();
+            self.get_guild(id).unwrap_or_else(|| Guild::uncached(self, id))
+        };
+        Ok(match payload.kind {
+            ChannelType::Private => {
+                let data = DMChannelData { object, recipients: recipients(payload.recipients) };
+                Channel::DM(DMChannel { state: self.clone(), data: Arc::new(data) })
+            }
+            ChannelType::Group => {
+                let data = GroupChannelData {
+                    object,
+                    name: payload.name,
+                    owner_id: payload.owner_id,
+                    icon: payload.icon,
+                    recipients: recipients(payload.recipients),
+                };
+                Channel::Group(GroupChannel { state: self.clone(), data: Arc::new(data) })
+            }
+            ChannelType::NewsThread | ChannelType::PublicThread | ChannelType::PrivateThread => {
+                let data = Arc::new(ThreadData::from_json(raw)?);
+                Channel::Thread(Thread { guild: guild(), data })
+            }
+            _ => crate::channel_requests::guild_channel(&guild(), payload)?.into(),
+        })
+    }
+
     /// Builds the inside of a guild from a full guild object.
     pub(crate) fn guild_store(&self, guild: &GuildData, raw: &str) -> serde_json::Result<GuildStore> {
         #[derive(Deserialize)]
@@ -467,6 +523,18 @@ impl ConnectionState {
             roles: Vec<RoleData>,
             #[serde(deserialize_with = "internal::lenient")]
             members: Vec<MemberPayload>,
+            #[serde(deserialize_with = "internal::lenient")]
+            emojis: Vec<crate::EmojiData>,
+            #[serde(deserialize_with = "internal::lenient")]
+            stickers: Vec<crate::GuildStickerData>,
+            #[serde(deserialize_with = "internal::lenient")]
+            guild_scheduled_events: Vec<crate::ScheduledEventData>,
+            #[serde(deserialize_with = "internal::lenient")]
+            stage_instances: Vec<crate::StageInstanceData>,
+            #[serde(deserialize_with = "internal::lenient")]
+            soundboard_sounds: Vec<crate::SoundboardSoundData>,
+            #[serde(deserialize_with = "internal::lenient")]
+            presences: Vec<PresencePayload>,
             member_count: Option<u32>,
             large: Option<bool>,
         }
@@ -494,13 +562,26 @@ impl ConnectionState {
             }
         }
         store.roles = contents.roles.into_iter().map(|role| (role.id, Arc::new(role))).collect();
+        for mut emoji in contents.emojis {
+            emoji.guild_id = guild.id;
+            store.emojis.insert(emoji.id, Arc::new(emoji));
+        }
+        store.stickers = contents.stickers.into_iter().map(|s| (s.id, Arc::new(s))).collect();
+        store.scheduled_events =
+            contents.guild_scheduled_events.into_iter().map(|e| (e.id, Arc::new(e))).collect();
+        store.stage_instances = contents.stage_instances.into_iter().map(|s| (s.id, Arc::new(s))).collect();
+        store.soundboard_sounds =
+            contents.soundboard_sounds.into_iter().map(|s| (s.id, Arc::new(s))).collect();
+        let mut presences: IdMap<_> =
+            contents.presences.into_iter().map(|p| (p.user.id, p.into_presence())).collect();
         let cache_flags = self.options.read().member_cache_flags();
         let self_id = self.user.read().as_ref().map(|user| user.id);
         for mut member in contents.members {
             let Some(user) = member.user.take() else { continue };
             if cache_flags.joined || Some(user.id) == self_id {
-                let user = self.store_user(user);
-                store.members.insert(user.id, Arc::new(member.into_data(user)));
+                let mut data = member.into_data(self.store_user(user));
+                data.presence = presences.remove(&data.id).flatten();
+                store.members.insert(data.id, Arc::new(data));
             }
         }
         Ok(store)
@@ -521,8 +602,9 @@ impl ConnectionState {
     }
 
     fn parse_message_create(self: &Arc<Self>, raw: &str) -> serde_json::Result<()> {
-        let data: Arc<MessageData> = Arc::new(serde_json::from_str(raw)?);
-        let message = Message::resolve(self, data.clone());
+        let data: MessageData = serde_json::from_str(raw)?;
+        let message = Message::resolve(self, Arc::new(data));
+        let data = message.data.clone();
         if let Some(guild) = &message.guild {
             let store = guild.store.read();
             let last = store.channels.get(&data.channel_id).and_then(GuildChannelKind::last_message_id);
@@ -530,6 +612,15 @@ impl ConnectionState {
             if let Some(last) = last {
                 last.set(Some(data.id));
             }
+        }
+        if data.type_ == MessageType::PollResult
+            && let Some(poll_message) = data.reference.as_ref().and_then(|reference| reference.message_id)
+        {
+            self.change_message(poll_message, |message| {
+                if let Some(poll) = &mut message.extras_mut().poll {
+                    Arc::make_mut(poll).update_from_result(&data);
+                }
+            });
         }
         self.dispatch::<events::Message>(message);
         self.add_message(data);

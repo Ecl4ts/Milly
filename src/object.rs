@@ -31,3 +31,9 @@ impl crate::abc::Snowflake for Object {
         self.id
     }
 }
+
+impl crate::utils::IntoNullable<u64> for Object {
+    fn into_nullable(self) -> Option<u64> {
+        Some(self.id)
+    }
+}

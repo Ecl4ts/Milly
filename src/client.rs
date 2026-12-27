@@ -13,6 +13,7 @@ use crate::flags::Intents;
 use crate::gateway::{self, Exit, Session, Shard};
 use crate::state::{ConnectionState, State};
 use crate::user::{ClientUser, ClientUserData, User};
+use crate::utils::{self, LevelFilter, LogFormatter, LogHandler};
 use crate::{Guild, registry};
 
 /// A connection to Discord. Cloning it is cheap, and clones are the same client.
@@ -90,6 +91,13 @@ impl Client {
     /// Looks up a channel or thread in the cache.
     pub fn get_channel(&self, id: u64) -> Option<Channel> {
         self.state.get_channel(id)
+    }
+
+    /// Fetches a channel or thread from Discord. [`get_channel`](Self::get_channel) does not need a request.
+    pub async fn fetch_channel(&self, channel_id: u64) -> Result<Channel> {
+        let route = route!(GET "/channels/{channel_id}", channel_id);
+        let raw: Box<serde_json::value::RawValue> = self.state.http.request(route).await?;
+        self.state.channel_from_json(raw.get())
     }
 
     /// Looks up a user in the cache.
@@ -201,15 +209,12 @@ impl Client {
 
     /// Connects to the gateway and processes events until the client is closed. Call
     /// [`login`](Self::login) first.
-    pub async fn connect(&self) -> Result<()> {
-        let shard_id = *self.state.shards.shard_id.read();
-        let shard = Shard::new(shard_id);
-        self.state.shards.shards.write().insert(shard_id.unwrap_or(0), shard.clone());
-        self.run_shard(shard).await
+    pub fn connect(&self) -> Connect {
+        Connect::new(self.clone())
     }
 
     /// Keeps one shard connected.
-    async fn run_shard(&self, shard: Arc<Shard>) -> Result<()> {
+    async fn run_shard(&self, shard: Arc<Shard>, reconnect: bool) -> Result<()> {
         let mut backoff = ExponentialBackoff::new(1.0);
         let mut session = Session::default();
         let (mut resume, mut initial) = (false, true);
@@ -231,10 +236,15 @@ impl Client {
             if self.is_closed() {
                 return Ok(());
             }
+            if !reconnect {
+                self.close().await;
+                return Err(error);
+            }
             if let Error::ConnectionClosed(ConnectionClosed { code, shard_id, .. }) = error {
                 if code == 4014 {
                     return Err(PrivilegedIntentsRequired { shard_id }.into());
                 }
+                self.close().await;
                 return Err(error);
             }
             let retry = backoff.delay();
@@ -250,26 +260,110 @@ impl Client {
         Ok(())
     }
 
-    /// Logs in and connects.
-    pub async fn start(&self, token: impl AsRef<str>) -> Result<()> {
-        self.login(token).await?;
-        self.connect().await
+    /// Logs in and connects. Unlike [`run`](Self::run) it leaves logging and Ctrl+C to you.
+    pub fn start(&self, token: impl AsRef<str>) -> Start {
+        Start::new(self.clone(), token.as_ref().to_owned())
     }
 
     /// Logs in and runs until the client is closed, with logging and Ctrl+C handled for you.
-    pub async fn run(&self, token: impl AsRef<str>) -> Result<()> {
-        let result = tokio::select! {
-            result = self.start(token) => result,
-            _ = tokio::signal::ctrl_c() => Ok(()),
-        };
-        self.close().await;
-        result
+    ///
+    /// ```no_run
+    /// # use discord::prelude::*;
+    /// # async fn f(bot: Bot, token: String) -> discord::Result<()> {
+    /// bot.run(token).log_level(utils::LevelFilter::Debug).await
+    /// # }
+    /// ```
+    pub fn run(&self, token: impl AsRef<str>) -> Run {
+        Run::new(self.clone(), token.as_ref().to_owned(), None)
     }
 
     /// Closes the connection to Discord.
     pub async fn close(&self) {
         self.state.closed.send_replace(true);
         self.state.ready.send_replace(false);
+    }
+}
+
+builder! {
+    /// The request made by [`Client::connect`].
+    pub struct Connect => () {
+        [client: Client],
+        /// Whether to reconnect after the internet or Discord fails. On by default. Errors that cannot be
+        /// fixed by reconnecting, such as a bad token, always end the client.
+        reconnect: [set] bool,
+    }
+}
+
+impl Connect {
+    async fn run(self) -> Result<()> {
+        let state = &self.client.state;
+        let shard_id = *state.shards.shard_id.read();
+        let shard = Shard::new(shard_id);
+        state.shards.shards.write().insert(shard_id.unwrap_or(0), shard.clone());
+        self.client.run_shard(shard, self.reconnect.unwrap_or(true)).await
+    }
+}
+
+builder! {
+    /// The request made by [`Client::start`].
+    pub struct Start => () {
+        [client: Client, token: String],
+        /// Whether to reconnect after the internet or Discord fails. On by default.
+        reconnect: [set] bool,
+    }
+}
+
+impl Start {
+    async fn run(self) -> Result<()> {
+        if let Some(error) = self.client.state.bot.get().and_then(|bot| bot.startup_error.lock().take()) {
+            return Err(error);
+        }
+        self.client.login(self.token).await?;
+        self.client.connect().reconnect(self.reconnect.unwrap_or(true)).await
+    }
+}
+
+builder! {
+    /// The request made by [`Client::run`].
+    pub struct Run => () {
+        [client: Client, token: String, log_formatter: Option<LogFormatter>],
+        /// Whether to reconnect after the internet or Discord fails. On by default.
+        reconnect: [set] bool,
+        /// Where to write log messages. The standard error output by default. With `None`, `run` does not
+        /// set up logging.
+        log_handler: [nullable] LogHandler,
+        /// The least important level to log. `Info` by default.
+        log_level: [set] LevelFilter,
+        /// Whether to log the messages of the whole program instead of only this library's. Off by default.
+        root_logger: [set] bool,
+    }
+}
+
+impl Run {
+    /// Turns records into lines, instead of discord.py's format.
+    pub fn log_formatter(
+        mut self,
+        log_formatter: impl Fn(&log::Record<'_>) -> String + Send + Sync + 'static,
+    ) -> Self {
+        self.log_formatter = Some(Box::new(log_formatter));
+        self
+    }
+
+    async fn run(self) -> Result<()> {
+        if let Some(handler) = self.log_handler.unwrap_or_else(|| Some(LogHandler::default())) {
+            utils::setup_logging()
+                .handler(handler)
+                .boxed_formatter(self.log_formatter)
+                .level(self.log_level.unwrap_or(LevelFilter::Info))
+                .root(self.root_logger.unwrap_or(false))
+                .init();
+        }
+        let result = tokio::select! {
+            result = self.client.start(self.token).reconnect(self.reconnect.unwrap_or(true)) => result,
+            _ = tokio::signal::ctrl_c() => Ok(()),
+        };
+        self.client.close().await;
+        result
     }
 }
 

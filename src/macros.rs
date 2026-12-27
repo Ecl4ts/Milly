@@ -234,7 +234,8 @@ macro_rules! flags {
 /// collects everything into a `Vec`.
 ///
 /// Setter kinds: `[set] T` takes a `T`, `[into] T` takes `impl Into<T>`, `[nullable] T` also takes
-/// `None` to clear the value, `[list] T` takes any iterator of `impl Into<T>`.
+/// `None` to clear the value, `[list] T` takes any iterator of `impl Into<T>`, `[id] u64` takes anything
+/// with an ID and `[ids] u64` takes any iterator of those.
 macro_rules! builder {
     ($(#[$m:meta])* pub struct $name:ident => stream $out:ty { $($body:tt)* }) => {
         builder!(@struct [$(#[$m])*] $name { $($body)* });
@@ -253,7 +254,7 @@ macro_rules! builder {
         }
     };
     (@struct [$($m:tt)*] $name:ident {
-        [$($cap:ident : $capty:ty),* $(,)?]
+        [$($cap:ident : $capty:ty),* $(,)?] $(,)?
         $( $(#[$fm:meta])* $f:ident : [$kind:ident] $t:ty ),* $(,)?
     }) => {
         $($m)*
@@ -273,10 +274,14 @@ macro_rules! builder {
     (@ty into $t:ty) => { $t };
     (@ty nullable $t:ty) => { Option<$t> };
     (@ty list $t:ty) => { Vec<$t> };
+    (@ty id $t:ty) => { $t };
+    (@ty ids $t:ty) => { Vec<$t> };
     (@setter set, [$($a:tt)*], $f:ident, $t:ty) => { $($a)* pub fn $f(mut self, $f: $t) -> Self { self.$f = Some($f); self } };
     (@setter into, [$($a:tt)*], $f:ident, $t:ty) => { $($a)* pub fn $f(mut self, $f: impl Into<$t>) -> Self { self.$f = Some($f.into()); self } };
     (@setter nullable, [$($a:tt)*], $f:ident, $t:ty) => { $($a)* pub fn $f(mut self, $f: impl $crate::utils::IntoNullable<$t>) -> Self { self.$f = Some($f.into_nullable()); self } };
     (@setter list, [$($a:tt)*], $f:ident, $t:ty) => { $($a)* pub fn $f(mut self, $f: impl IntoIterator<Item = impl Into<$t>>) -> Self { self.$f = Some($f.into_iter().map(Into::into).collect()); self } };
+    (@setter id, [$($a:tt)*], $f:ident, $t:ty) => { $($a)* pub fn $f(mut self, $f: impl $crate::abc::Snowflake) -> Self { self.$f = Some($f.id()); self } };
+    (@setter ids, [$($a:tt)*], $f:ident, $t:ty) => { $($a)* pub fn $f(mut self, $f: impl IntoIterator<Item = impl $crate::abc::Snowflake>) -> Self { self.$f = Some($f.into_iter().map(|object| object.id()).collect()); self } };
 }
 
 /// Gives a builder with a `params: MessageParams` field the keyword arguments that it supports:
@@ -320,6 +325,34 @@ macro_rules! message_setters {
         pub fn files(mut self, files: impl IntoIterator<Item = $crate::File>) -> Self {
             for file in files { self.params.add_file(file); }
             self
+        }
+    };
+    (@attachments) => {
+        /// Sets which attachments the message has: existing ones to keep, new files, or both. Those left
+        /// out are removed.
+        pub fn attachments(
+            mut self,
+            attachments: impl IntoIterator<Item = impl Into<$crate::AttachmentOrFile>>,
+        ) -> Self {
+            self.params.attachments = Some(attachments.into_iter().map(Into::into).collect()); self
+        }
+    };
+    (@reference) => {
+        /// Refers to a [`Message`](crate::Message), [`PartialMessage`](crate::PartialMessage) or
+        /// [`MessageReference`](crate::MessageReference), which makes this a reply to it.
+        pub fn reference(mut self, reference: impl $crate::ToMessageReference) -> Self {
+            self.params.reference = Some(reference.to_message_reference_dict()); self
+        }
+    };
+    (@poll) => {
+        /// Adds a [`Poll`](crate::Poll).
+        pub fn poll(mut self, poll: $crate::Poll) -> Self { self.params.poll = Some(poll); self }
+    };
+    (@suppress) => {
+        /// Hides or shows the embeds of the message. Needs the `manage_messages` permission if the message
+        /// is not from the bot.
+        pub fn suppress(mut self, suppress: bool) -> Self {
+            self.params.flags_mut().suppress_embeds = suppress; self
         }
     };
     (@view) => {

@@ -4,10 +4,12 @@ use std::fmt;
 use std::sync::Arc;
 
 use serde::Deserialize;
+use serde_json::value::RawValue;
 
 use crate::asset::AssetHash;
-use crate::channel::{GuildChannel, GuildChannelKind};
+use crate::channel::{Channel, GuildChannel, GuildChannelKind};
 use crate::enums::*;
+use crate::errors::{Error, Result};
 use crate::internal::{self, IdMap, RwLock};
 use crate::member::{Member, MemberData};
 use crate::role::{Role, RoleData};
@@ -112,6 +114,11 @@ pub(crate) struct GuildStore {
     pub(crate) threads: IdMap<Arc<ThreadData>>,
     pub(crate) members: IdMap<Arc<MemberData>>,
     pub(crate) roles: IdMap<Arc<RoleData>>,
+    pub(crate) emojis: IdMap<Arc<crate::EmojiData>>,
+    pub(crate) stickers: IdMap<Arc<crate::GuildStickerData>>,
+    pub(crate) scheduled_events: IdMap<Arc<crate::ScheduledEventData>>,
+    pub(crate) stage_instances: IdMap<Arc<crate::StageInstanceData>>,
+    pub(crate) soundboard_sounds: IdMap<Arc<crate::SoundboardSoundData>>,
     pub(crate) member_count: Option<u32>,
     pub(crate) large: Option<bool>,
 }
@@ -154,6 +161,33 @@ impl Guild {
     /// Looks up a channel. Does not find threads; see `get_channel_or_thread`.
     pub fn get_channel(&self, channel_id: u64) -> Option<GuildChannel> {
         self.store.read().channels.get(&channel_id).map(|data| data.with_guild(self))
+    }
+
+    /// Looks up a channel or a thread in the cache.
+    pub fn get_channel_or_thread(&self, channel_id: u64) -> Option<Channel> {
+        let thread = || self.get_thread(channel_id).map(Channel::Thread);
+        self.get_channel(channel_id).map(Into::into).or_else(thread)
+    }
+
+    /// Fetches a channel or thread of this guild from Discord. The threads and channels that the bot can
+    /// see are normally in the cache; see [`get_channel_or_thread`](Self::get_channel_or_thread).
+    pub async fn fetch_channel(&self, channel_id: u64) -> Result<Channel> {
+        let raw: Box<RawValue> =
+            self.state.http.request(route!(GET "/channels/{channel_id}", channel_id)).await?;
+        let invalid = |text: &str| Err(Error::InvalidData(text.to_owned()));
+        match self.state.channel_from_json(raw.get())? {
+            Channel::DM(_) | Channel::Group(_) => invalid("Channel ID resolved to a private channel"),
+            channel if channel.guild().is_none_or(|guild| guild.id != self.id) => {
+                invalid("Guild ID resolved to a different guild")
+            }
+            channel => Ok(channel),
+        }
+    }
+
+    /// The channels in the cache, without threads. The order is arbitrary; use
+    /// [`by_category`](Self::by_category) for the order in the client.
+    pub fn channels(&self) -> Vec<GuildChannel> {
+        self.store.read().channels.values().map(|data| data.with_guild(self)).collect()
     }
 
     /// Looks up a thread in the cache.

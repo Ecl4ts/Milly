@@ -385,10 +385,17 @@ macro_rules! overwrite {
     };
 }
 
-overwrite! {
-    create_instant_invite, kick_members, ban_members, administrator, manage_channels, manage_guild, add_reactions, view_audit_log, priority_speaker, stream, read_messages, send_messages, send_tts_messages, manage_messages, embed_links, attach_files, read_message_history, mention_everyone, external_emojis, view_guild_insights, connect, speak, mute_members, deafen_members, move_members, use_voice_activation, change_nickname, manage_nicknames, manage_roles, manage_webhooks, manage_expressions, use_application_commands, request_to_speak, manage_events, manage_threads, create_public_threads, create_private_threads, external_stickers, send_messages_in_threads, use_embedded_activities, moderate_members, view_creator_monetization_analytics, use_soundboard, create_expressions, create_events, use_external_sounds, send_voice_messages, set_voice_channel_status, send_polls, use_external_apps, pin_messages, bypass_slowmode;
-    alias view_channel = read_messages, use_external_emojis = external_emojis, manage_permissions = manage_roles, manage_emojis = manage_expressions, manage_emojis_and_stickers = manage_expressions, use_external_stickers = external_stickers, create_polls = send_polls
+/// Calls another macro with the names of all permissions, and their aliases.
+macro_rules! permission_names {
+    ($macro:ident) => {
+        $macro! {
+            create_instant_invite, kick_members, ban_members, administrator, manage_channels, manage_guild, add_reactions, view_audit_log, priority_speaker, stream, read_messages, send_messages, send_tts_messages, manage_messages, embed_links, attach_files, read_message_history, mention_everyone, external_emojis, view_guild_insights, connect, speak, mute_members, deafen_members, move_members, use_voice_activation, change_nickname, manage_nicknames, manage_roles, manage_webhooks, manage_expressions, use_application_commands, request_to_speak, manage_events, manage_threads, create_public_threads, create_private_threads, external_stickers, send_messages_in_threads, use_embedded_activities, moderate_members, view_creator_monetization_analytics, use_soundboard, create_expressions, create_events, use_external_sounds, send_voice_messages, set_voice_channel_status, send_polls, use_external_apps, pin_messages, bypass_slowmode;
+            alias view_channel = read_messages, use_external_emojis = external_emojis, manage_permissions = manage_roles, manage_emojis = manage_expressions, manage_emojis_and_stickers = manage_expressions, use_external_stickers = external_stickers, create_polls = send_polls
+        }
+    };
 }
+pub(crate) use permission_names;
+permission_names!(overwrite);
 
 impl std::fmt::Debug for PermissionOverwrite {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

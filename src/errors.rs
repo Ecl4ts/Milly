@@ -47,6 +47,8 @@ pub enum Error {
     PrivilegedIntentsRequired(PrivilegedIntentsRequired),
     /// The interaction has already been responded to.
     InteractionResponded,
+    /// The application ID is needed but not known yet.
+    MissingApplicationID,
     /// An error from the command framework.
     CommandError(Box<crate::ext::commands::CommandError>),
     /// An error from application commands.
@@ -97,6 +99,7 @@ impl Error {
                 | Self::ConnectionClosed(_)
                 | Self::PrivilegedIntentsRequired(_)
                 | Self::InteractionResponded
+                | Self::MissingApplicationID
         )
     }
 
@@ -135,6 +138,10 @@ impl fmt::Display for Error {
             Self::InteractionResponded => {
                 f.write_str("This interaction has already been responded to before")
             }
+            Self::MissingApplicationID => f.write_str(
+                "Client does not have an application_id set. Either the function was called before on_ready \
+                 was called or application_id was not passed to the Client constructor.",
+            ),
             Self::CommandError(e) => e.fmt(f),
             Self::AppCommandError(e) => e.fmt(f),
             Self::TimeoutError => f.write_str("timed out"),
@@ -158,6 +165,7 @@ impl fmt::Debug for Error {
             Self::ConnectionClosed(_) => "ConnectionClosed",
             Self::PrivilegedIntentsRequired(_) => "PrivilegedIntentsRequired",
             Self::InteractionResponded => "InteractionResponded",
+            Self::MissingApplicationID => "MissingApplicationID",
             Self::CommandError(e) => return fmt::Debug::fmt(e, f),
             Self::AppCommandError(e) => return fmt::Debug::fmt(e, f),
             Self::TimeoutError => "TimeoutError",

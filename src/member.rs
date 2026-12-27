@@ -5,8 +5,11 @@ use std::sync::Arc;
 
 use serde::Deserialize;
 
+use crate::activity::ActivityTypes;
 use crate::asset::{Asset, AssetHash};
+use crate::enums::Status;
 use crate::internal;
+use crate::presences::{ClientStatus, Presence};
 use crate::state::State;
 use crate::user::{User, UserData, user_methods};
 use crate::utils::DateTime;
@@ -34,6 +37,8 @@ pub struct MemberData {
     pub(crate) banner: Option<AssetHash>,
     /// Only present on members that come from an interaction.
     pub(crate) permissions: Option<u64>,
+    /// `None` while the member is offline, or if the `presences` intent is off.
+    pub(crate) presence: Option<Arc<Presence>>,
 }
 
 impl std::ops::Deref for MemberData {
@@ -84,6 +89,7 @@ impl MemberPayload {
             avatar: self.avatar,
             banner: self.banner,
             permissions: self.permissions,
+            presence: None,
         }
     }
 }
@@ -116,6 +122,56 @@ impl Member {
             roles.insert(0, default);
         }
         roles
+    }
+}
+
+/// Presence. All of this needs the `presences` intent; without it, everyone seems to be offline.
+impl Member {
+    fn client_status(&self) -> ClientStatus {
+        self.data.presence.as_ref().map(|presence| presence.client_status).unwrap_or_default()
+    }
+
+    /// The overall status.
+    pub fn status(&self) -> Status {
+        self.client_status().status()
+    }
+
+    /// The overall status as the text that Discord sent.
+    pub fn raw_status(&self) -> &'static str {
+        self.client_status().raw_status()
+    }
+
+    /// The status on a mobile device.
+    pub fn mobile_status(&self) -> Status {
+        self.client_status().mobile_status()
+    }
+
+    /// The status in the desktop client.
+    pub fn desktop_status(&self) -> Status {
+        self.client_status().desktop_status()
+    }
+
+    /// The status in the web client.
+    pub fn web_status(&self) -> Status {
+        self.client_status().web_status()
+    }
+
+    /// Whether the member is active on a mobile device.
+    pub fn is_on_mobile(&self) -> bool {
+        self.client_status().is_on_mobile()
+    }
+
+    /// What the member is doing right now.
+    pub fn activities(&self) -> &[ActivityTypes] {
+        self.data.presence.as_ref().map(|presence| &*presence.activities).unwrap_or_default()
+    }
+
+    /// The first of the [`activities`](Self::activities).
+    ///
+    /// Discord allows custom statuses without text, so an activity can be a
+    /// [`CustomActivity`](crate::CustomActivity) even though the member shows none.
+    pub fn activity(&self) -> Option<&ActivityTypes> {
+        self.activities().first()
     }
 }
 
@@ -153,6 +209,14 @@ handle!(@id MemberOrUser);
 user_methods!(MemberOrUser);
 
 impl MemberOrUser {
+    /// The user behind it, without the guild.
+    pub(crate) fn to_user(&self) -> crate::User {
+        match self {
+            Self::Member(member) => crate::User::new(&member.guild.state, member.data.user.clone()),
+            Self::User(user) => user.clone(),
+        }
+    }
+
     pub(crate) fn state(&self) -> &State {
         match self {
             Self::Member(member) => &member.guild.state,

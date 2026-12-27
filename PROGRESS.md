@@ -8,26 +8,17 @@ For whoever continues this work. `CLAUDE.md` has the rules and the architecture.
   gateway with resume and compression, cache core, mock server, parity tool, CI config. `examples/ping.rs` is the
   first target example, unchanged. `tests/slice.rs` runs it against the mock server.
 
-## Next
+- **Models and their requests:** messages, polls, reactions, emojis, stickers, invites, audit logs, automod,
+  onboarding, templates, integrations, scheduled events, stages, soundboard, teams, channel editing and creation,
+  presences. Many of these have parsing tests only; the parity report lists what is untested.
+- **ui core:** interactions, `View`, `Button`, the view store.
 
-Phases overlap, because many parts are independent. Wave 1 runs in parallel, one git worktree and branch each
-(`.claude/worktrees/`, `git worktree list`); merge each into `main` when it is finished:
+## Next, in this order (work on `main`, no parallel branches)
 
-| Part | Files |
-|---|---|
-| messages | message, abc (Messageable), embeds, colour, emoji, sticker, reaction, poll, components |
-| guild | guild, member, role, user, activity, presences |
-| channels | channel, threads, guild_channel, permissions_for |
-| admin | audit_logs, automod, onboarding, welcome_screen, template, integrations |
-| extras | invite, widget, scheduled_event, stage_instance, soundboard, appinfo, team, sku, subscription |
-| webhooks | webhook/, utils, asset, file, client options and fetch methods |
-| commands-core | ext/commands core, bot, cog, context, cooldowns, checks and their macros |
-| converters | ext/commands converter, parameters, flags, derives |
-| tasks | ext/tasks and its macros |
-| voice | opus, player, voice client/state/gateway, DAVE, fake voice server |
-
-Wave 2, after the merge: gateway events and cache (phase 3), interactions and app_commands with hybrid commands
-(phase 5), ui (phase 6), help commands. Then the parity sweep, memory work and release preparation.
+1. Phase 2 remainder: `components.py`, remaining guild/member/role/user/channel/thread methods, webhooks, widget,
+   SKUs and entitlements, client fetch methods; request tests for the untested models.
+2. Phase 3: every gateway event, cache updates, member chunking, `AutoShardedClient`.
+3. Phases 4 to 11 as in the brief: commands, app_commands, ui, tasks, voice, parity sweep, memory, release.
 
 ## Known problems
 

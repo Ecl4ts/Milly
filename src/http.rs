@@ -14,9 +14,10 @@ use serde_json::Value;
 use tokio::sync::{Notify, oneshot};
 use tokio::time::Instant;
 
+use crate::attachment::AttachmentOrFile;
 use crate::errors::{Error, HTTPException, RateLimited, Response, Result};
 use crate::file::File;
-use crate::internal::{JsonMap, Mutex, RwLock};
+use crate::internal::{JsonMap, Mutex, RwLock, id_strings};
 
 /// The API version the library speaks.
 pub const INTERNAL_API_VERSION: u8 = 10;
@@ -575,7 +576,16 @@ impl HTTPClient {
                     for (name, value) in fields {
                         form = form.text(*name, value.clone());
                     }
-                    builder = builder.multipart(form.part("file", file.part().await?));
+                    // Discord checks the type of a sticker, so it has to be right.
+                    let data = file.read().await?;
+                    let mime = crate::utils::image_mime_type(&data).unwrap_or(match data.first() {
+                        Some(b'{') => "application/json",
+                        _ => "application/octet-stream",
+                    });
+                    let length = data.len() as u64;
+                    let part = reqwest::multipart::Part::stream_with_length(data, length);
+                    let part = part.file_name(file.filename()).mime_str(mime)?;
+                    builder = builder.multipart(form.part("file", part));
                 }
             }
 
@@ -711,14 +721,6 @@ impl HTTPClient {
     }
 }
 
-/// An attachment in an edit: one to keep, or a new file.
-#[derive(Clone, Debug)]
-pub(crate) enum AttachmentParam {
-    /// The JSON of an attachment that is already part of the message.
-    Keep(Value),
-    New(File),
-}
-
 /// The parts of a message that `send`, `edit` and their relatives have in common; discord.py's
 /// `handle_message_parameters`.
 ///
@@ -733,15 +735,14 @@ pub(crate) struct MessageParams {
     pub(crate) nonce: Option<String>,
     pub(crate) flags: Option<crate::MessageFlags>,
     pub(crate) embeds: Option<Vec<crate::Embed>>,
-    pub(crate) attachments: Option<Vec<AttachmentParam>>,
+    pub(crate) attachments: Option<Vec<AttachmentOrFile>>,
     pub(crate) view: Option<Option<crate::ui::AnyView>>,
     pub(crate) allowed_mentions: Option<crate::AllowedMentions>,
     /// The `message_reference` object.
     pub(crate) reference: Option<Value>,
     pub(crate) mention_author: Option<bool>,
     pub(crate) stickers: Option<Vec<u64>>,
-    /// The `poll` object.
-    pub(crate) poll: Option<Value>,
+    pub(crate) poll: Option<crate::Poll>,
     pub(crate) thread_name: Option<String>,
     pub(crate) applied_tags: Option<Vec<u64>>,
     /// Creates a thread in a forum: the message goes into the `message` key next to these.
@@ -760,7 +761,7 @@ impl MessageParams {
     }
 
     pub(crate) fn add_file(&mut self, file: File) {
-        self.attachments.get_or_insert_default().push(AttachmentParam::New(file));
+        self.attachments.get_or_insert_default().push(file.into());
     }
 
     /// Builds the request body. `defaults` are the client's allowed mentions.
@@ -782,13 +783,10 @@ impl MessageParams {
         }
         payload
             .opt("message_reference", &self.reference)
-            .opt(
-                "sticker_ids",
-                &self.stickers.as_ref().map(|ids| ids.iter().map(u64::to_string).collect::<Vec<_>>()),
-            )
+            .opt("sticker_ids", &self.stickers.map(id_strings))
             .put("tts", self.tts)
-            .opt("avatar_url", &self.avatar_url)
-            .opt("username", &self.username)
+            .opt("avatar_url", &self.avatar_url.filter(|url| !url.is_empty()))
+            .opt("username", &self.username.filter(|name| !name.is_empty()))
             .opt("flags", &self.flags.map(|flags| flags.value()))
             .opt("thread_name", &self.thread_name);
 
@@ -808,8 +806,8 @@ impl MessageParams {
             let mut list = Vec::with_capacity(attachments.len());
             for attachment in attachments {
                 match attachment {
-                    AttachmentParam::Keep(json) => list.push(json),
-                    AttachmentParam::New(file) => {
+                    AttachmentOrFile::Attachment(attachment) => list.push(attachment.to_dict()),
+                    AttachmentOrFile::File(file) => {
                         list.push(file.to_payload(files.len()).into());
                         files.push(file);
                     }
@@ -817,13 +815,14 @@ impl MessageParams {
             }
             payload.put("attachments", list);
         }
-        let applied_tags = self.applied_tags.map(|ids| ids.iter().map(u64::to_string).collect::<Vec<_>>());
-        payload.opt("applied_tags", &applied_tags);
+        payload.opt("applied_tags", &self.applied_tags.map(id_strings));
         if let Some(channel) = self.channel_payload {
             let message = std::mem::replace(&mut payload, channel);
             payload.put("message", message);
         }
-        payload.opt("poll", &self.poll);
+        if let Some(poll) = &self.poll {
+            payload.put("poll", poll.to_payload()?);
+        }
         Ok(if files.is_empty() { payload.into() } else { Body::Multipart(payload.into(), files) })
     }
 }
@@ -892,7 +891,9 @@ mod tests {
             MessageParams { nonce: Some("7".into()), mention_author: Some(true), ..Default::default() };
         params.set_content("hi");
         params.flags_mut().suppress_embeds = true;
-        params.attachments = Some(vec![AttachmentParam::Keep(serde_json::json!({ "id": "5" }))]);
+        let old = serde_json::json!({ "id": "5", "filename": "b", "url": "u", "proxy_url": "p", "size": 3 });
+        let old: crate::Attachment = serde_json::from_value(old).unwrap();
+        params.attachments = Some(vec![old.into()]);
         params.add_file(File::from_bytes("data", "a.txt"));
         let Body::Multipart(json, files) = params.into_body(Some(&mentions)).unwrap() else {
             panic!("not multipart")
@@ -901,7 +902,10 @@ mod tests {
         let expected = serde_json::json!({
             "content": "hi", "tts": false, "nonce": "7", "enforce_nonce": true, "flags": 4,
             "allowed_mentions": { "parse": [], "replied_user": true },
-            "attachments": [{ "id": "5" }, { "id": 0, "filename": "a.txt" }],
+            "attachments": [
+                { "id": "5", "filename": "b", "url": "u", "proxy_url": "p", "size": 3, "spoiler": false },
+                { "id": 0, "filename": "a.txt" },
+            ],
         });
         assert_eq!(json, expected);
     }

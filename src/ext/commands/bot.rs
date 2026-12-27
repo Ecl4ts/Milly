@@ -22,7 +22,7 @@ pub(crate) struct BotInner {
     /// Names and aliases.
     commands: RwLock<HashMap<String, Command>>,
     /// Problems from registering commands, reported when the bot starts.
-    startup_error: Mutex<Option<Error>>,
+    pub(crate) startup_error: Mutex<Option<Error>>,
 }
 
 /// A client with commands. Cloning it is cheap, and clones are the same bot.
@@ -141,14 +141,6 @@ impl Bot {
             log::error!("Ignoring exception in command {name}: {error}");
         }
         self.state.dispatch::<events::CommandError>((ctx.clone(), error));
-    }
-
-    /// Logs in and runs until the bot is closed, with logging and Ctrl+C handled for you.
-    pub async fn run(&self, token: impl AsRef<str>) -> Result<()> {
-        if let Some(error) = self.inner.startup_error.lock().take() {
-            return Err(error);
-        }
-        self.client.run(token).await
     }
 }
 

@@ -59,3 +59,14 @@ Where the port had to choose, and why. Newest sections last.
 - Logs name the route template, not the URL, because webhook and interaction URLs contain tokens.
 - The presence in IDENTIFY uses the documented `activities` list. discord.py sends the older `game` key.
   Not yet checked against real Discord.
+
+## Models
+
+- Message, reaction and poll handles are snapshots too: `pin()` does not change `message.pinned`, and `edit()` returns
+  the new message.
+- Time spans are `std::time::Duration`. Snowflake pagination takes an ID, an object or a date (`abc::SnowflakeTime`).
+- `clone` and `move` mean something else in Rust, so channels have `clone_channel()` and `move_()`.
+- `poll.add_answer("Yes").emoji("👍")`: the keyword argument is a method that changes the answer added last.
+- `TeamMember.team_id` replaces `.team`, which would be a reference cycle.
+- `start` leaves Ctrl+C and logging alone and `run` handles both, as in discord.py. `run` is awaited because the
+  program already has a tokio runtime.

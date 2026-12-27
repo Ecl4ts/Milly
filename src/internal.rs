@@ -141,11 +141,22 @@ pub(crate) fn ids<'de, D: Deserializer<'de>, C: FromIterator<u64>>(d: D) -> Resu
     Ok(raw.iter().filter_map(Number::as_u64).collect())
 }
 
+/// Snowflakes are sent as strings, like Discord does itself.
+pub(crate) fn id_strings(ids: impl IntoIterator<Item = u64>) -> Vec<String> {
+    ids.into_iter().map(|id| id.to_string()).collect()
+}
+
 /// Treats null like a missing field; pair with `#[serde(default)]`.
 pub(crate) fn nullable<'de, D: Deserializer<'de>, T: Default + Deserialize<'de>>(
     d: D,
 ) -> Result<T, D::Error> {
     Ok(Option::<T>::deserialize(d)?.unwrap_or_default())
+}
+
+/// Tells a field that is null from one that is missing; pair with `#[serde(default)]` on an
+/// `Option<Option<T>>`.
+pub(crate) fn given<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<T>, D::Error> {
+    T::deserialize(d).map(Some)
 }
 
 /// A list that drops entries it cannot understand instead of failing the whole payload.
