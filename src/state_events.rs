@@ -267,9 +267,14 @@ impl ConnectionState {
                 cached_message: before.clone(),
             });
         }
-        let Some(before) = before else { return Ok(()) };
         let keys = keys(raw)?;
         let has = |name: &str| keys.contains_key(name);
+        if has("components") {
+            // A view sent as the answer to an interaction is tracked by the ID of the interaction.
+            let entity_id = new.interaction.as_ref().map_or(new.id, |interaction| interaction.id);
+            self.view_store.update_from_message(entity_id, &new.components);
+        }
+        let Some(before) = before else { return Ok(()) };
         let id = new.id;
         let mut new = Arc::unwrap_or_clone(new);
         let mut after = None;

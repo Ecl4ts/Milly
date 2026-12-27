@@ -4,7 +4,7 @@ error: `view` has no argument `timeot`; expected `timeout`
 5 | #[ui::view(timeot = 5)]
   |            ^^^^^^
 
-error: `button` has no argument `lable`; expected one of `label`, `custom_id`, `disabled`, `style`, `row`, `id`
+error: `button` has no argument `lable`; expected one of `label`, `custom_id`, `disabled`, `style`, `emoji`, `row`, `id`, `parent`
   --> tests/ui/ui_view_mistakes.rs:12:18
    |
 12 |     #[ui::button(lable = "x")]

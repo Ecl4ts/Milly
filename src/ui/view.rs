@@ -1,6 +1,6 @@
 //! Views.
 
-use std::any::TypeId;
+use std::any::{Any, TypeId};
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::{Arc, LazyLock, Weak};
@@ -11,25 +11,28 @@ use tokio::sync::{RwLock as AsyncRwLock, RwLockReadGuard, RwLockWriteGuard, watc
 use tokio::time::Instant;
 
 use super::item::{IntoItem, Item};
-use crate::Interaction;
+use super::layout::from_model;
+use crate::components::Component;
+use crate::enums::ComponentType;
 use crate::errors::{Error, Result};
 use crate::events::guarded;
 use crate::internal::{BoxFuture, Mutex, RwLock};
 use crate::state::State;
+use crate::{Interaction, Message};
 
 /// How long a callback waits for its turn. Discord drops interactions that get no response within
 /// three seconds, so waiting any longer would be pointless.
 const PATIENCE: Duration = Duration::from_millis(2500);
 
 /// A view of any type, as messages and the dispatcher see it.
-pub(crate) trait ErasedView: Send + Sync {
+pub(crate) trait ErasedView: Any + Send + Sync {
     fn core(&self) -> &Core;
     /// The `components` of the message payload.
     fn to_components(&self) -> Vec<Value>;
-    /// The payload for showing a modal, or `None` for other views.
-    fn to_modal(&self) -> Option<Value> {
-        None
-    }
+    /// The payload for showing a modal. An error for other views.
+    fn to_modal(&self) -> Result<Value>;
+    /// Handles a submitted modal.
+    fn submit(self: Arc<Self>, interaction: Interaction) -> BoxFuture<'static, ()>;
     /// Handles one use of an item: checks, callback and error handling.
     fn dispatch(self: Arc<Self>, item: Item, interaction: Interaction) -> BoxFuture<'static, ()>;
     fn on_timeout(self: Arc<Self>) -> BoxFuture<'static, ()>;
@@ -122,9 +125,24 @@ struct Timer {
     running: bool,
 }
 
+/// What a view is, which decides the items it takes and how they are sent.
+pub(crate) enum Kind {
+    View,
+    Layout,
+    Modal(Mutex<ModalParts>),
+}
+
+pub(crate) struct ModalParts {
+    title: Option<String>,
+    pub(crate) custom_id: String,
+}
+
+const DEFAULT_TIMEOUT: Option<Duration> = Some(Duration::from_secs(180));
+
 /// The part of a view that does not depend on its type.
 pub(crate) struct Core {
     pub(crate) id: String,
+    pub(crate) kind: Kind,
     children: RwLock<Vec<Item>>,
     timer: Mutex<Timer>,
     timer_changed: Arc<tokio::sync::Notify>,
@@ -137,8 +155,9 @@ pub(crate) struct Core {
 }
 
 impl Core {
-    fn new(timeout: Option<Duration>) -> Self {
+    fn new(timeout: Option<Duration>, kind: Kind) -> Self {
         Self {
+            kind,
             id: super::item::random_id(),
             children: RwLock::default(),
             timer: Mutex::new(Timer { timeout, ..Timer::default() }),
@@ -164,6 +183,49 @@ impl Core {
 
     pub(crate) fn is_persistent(&self) -> bool {
         self.timer.lock().timeout.is_none() && self.children().iter().all(Item::is_persistent)
+    }
+
+    /// Whether the view can take this item and everything inside it.
+    pub(crate) fn check_space(&self, item: &Item) -> Result<()> {
+        let total = self.walk_children().len() + 1 + item.walk_children().len();
+        if matches!(self.kind, Kind::Layout) && total > 40 {
+            return Err(Error::value("maximum number of children exceeded (40)"));
+        }
+        Ok(())
+    }
+
+    /// Puts the answers of a submitted modal into its items.
+    fn fill(&self, interaction: &Interaction) {
+        let Some(data) = &interaction.data else { return };
+        let items = self.walk_children();
+        let mut left: Vec<_> = data.components.iter().collect();
+        while let Some(submitted) = left.pop() {
+            left.extend(&submitted.components);
+            left.extend(submitted.component.as_deref());
+            let Some(custom_id) = &submitted.custom_id else { continue };
+            match items.iter().find(|item| item.custom_id().as_ref() == Some(custom_id)) {
+                Some(item) => item.read(|c| c.handle_submit(interaction, data, submitted)),
+                None => {
+                    log::debug!(
+                        "Modal interaction referencing unknown item custom_id {custom_id}. Discarding"
+                    );
+                }
+            }
+        }
+    }
+
+    /// Adds an item at the top level.
+    fn add(&self, item: &Item) -> Result<()> {
+        match self.kind {
+            Kind::View => return self.add_to_row(item),
+            Kind::Modal(_) if self.children().len() >= 5 => {
+                return Err(Error::value("maximum number of children exceeded (5)"));
+            }
+            _ => {}
+        }
+        self.check_space(item)?;
+        self.children.write().push(item.clone());
+        Ok(())
     }
 
     /// Puts an item into the first row with space, or the row it asks for.
@@ -245,7 +307,7 @@ impl AnyView {
     /// Adds an item. Fails if there is no space for it.
     pub fn add_item(&self, item: impl IntoItem) -> Result<()> {
         let item = item.into_item();
-        self.0.core().add_to_row(&item)?;
+        self.0.core().add(&item)?;
         item.set_view(Some(Arc::downgrade(&self.0)));
         Ok(())
     }
@@ -265,6 +327,46 @@ impl AnyView {
     pub fn clear_items(&self) {
         for item in self.0.core().children.write().drain(..) {
             item.set_view(None);
+        }
+    }
+
+    /// Puts an item in the place of another one, which may be the same.
+    pub(crate) fn swap_item(&self, old: &Item, new: &Item) {
+        if old == new {
+            return;
+        }
+        *new.0.common().rendered_row.lock() = *old.0.common().rendered_row.lock();
+        match old.parent() {
+            Some(parent) => parent.swap(old, new),
+            None => {
+                for child in self.0.core().children.write().iter_mut().filter(|child| *child == old) {
+                    *child = new.clone();
+                }
+            }
+        }
+        new.set_view(Some(Arc::downgrade(&self.0)));
+    }
+
+    /// Updates the items to how Discord says they look now.
+    pub(crate) fn refresh(&self, components: &[Component]) {
+        let items: Vec<_> = self.walk_children().into_iter().filter(Item::is_dispatchable).collect();
+        let mut left: Vec<_> = components.iter().collect();
+        while let Some(component) = left.pop() {
+            match component {
+                Component::ActionRow(row) => left.extend(&row.children),
+                Component::Container(container) => left.extend(&container.children),
+                Component::Section(section) => left.extend(section.accessory.as_deref()),
+                _ => {}
+            }
+            let Some(custom_id) = component.custom_id() else { continue };
+            match items.iter().find(|item| item.custom_id().as_deref() == Some(custom_id)) {
+                Some(item) => item.read(|c| c.refresh_component(component)),
+                None => {
+                    log::debug!(
+                        "View interaction referenced an unknown item custom_id {custom_id}. Discarding"
+                    );
+                }
+            }
         }
     }
 
@@ -311,13 +413,21 @@ impl AnyView {
 pub struct ItemDef<T: ViewState> {
     item: Item,
     callback: Callback<T>,
+    parent: Option<Item>,
 }
 type Callback<T> = fn(Arc<ViewCore<T>>, Interaction, Item) -> BoxFuture<'static, Result<()>>;
 
 impl<T: ViewState> ItemDef<T> {
     #[doc(hidden)]
     pub fn new(item: impl IntoItem, callback: Callback<T>) -> Self {
-        Self { item: item.into_item(), callback }
+        Self { item: item.into_item(), callback, parent: None }
+    }
+
+    #[doc(hidden)]
+    #[must_use]
+    pub fn __parent(mut self, parent: impl IntoItem) -> Self {
+        self.parent = Some(parent.into_item());
+        self
     }
 }
 
@@ -332,11 +442,23 @@ impl<T: ViewState> ItemDef<T> {
 /// never forever, and waiting for something inside a callback cannot deadlock the view.
 pub trait ViewState: Sized + Send + Sync + 'static {
     #[doc(hidden)]
-    fn __timeout() -> Option<Duration> {
-        Some(Duration::from_secs(180))
+    fn __timeout() -> Option<Option<Duration>> {
+        None
     }
     #[doc(hidden)]
-    fn __items() -> Vec<ItemDef<Self>> {
+    fn __title() -> Option<&'static str> {
+        None
+    }
+    #[doc(hidden)]
+    fn __custom_id() -> Option<&'static str> {
+        None
+    }
+    #[doc(hidden)]
+    fn __fields(&self) -> Vec<Item> {
+        Vec::new()
+    }
+    #[doc(hidden)]
+    fn __items(&self) -> Vec<ItemDef<Self>> {
         Vec::new()
     }
 
@@ -368,6 +490,26 @@ pub trait ViewState: Sized + Send + Sync + 'static {
         }
     }
 
+    /// Called when a [`Modal`] is submitted. Does nothing by default.
+    fn on_submit(&mut self, interaction: Interaction) -> impl Future<Output = Result<()>> + Send {
+        let _ = interaction;
+        async { Ok(()) }
+    }
+
+    /// `on_error` of a modal, which has no item to blame.
+    #[doc(hidden)]
+    fn __on_modal_error(
+        &self,
+        interaction: Interaction,
+        error: Error,
+    ) -> impl Future<Output = Result<()>> + Send {
+        let _ = interaction;
+        async move {
+            log::error!("Ignoring exception in modal {}: {error:?}", std::any::type_name::<Self>());
+            Ok(())
+        }
+    }
+
     /// The view that this belongs to.
     ///
     /// # Panics
@@ -391,6 +533,31 @@ pub trait ViewState: Sized + Send + Sync + 'static {
         self.view().children()
     }
 }
+
+/// The items in the fields of a struct, which `#[derive(ui::Items)]` finds.
+pub trait Items {
+    /// The items in the order of the fields, each named after its field.
+    fn items(&self) -> Vec<Item>;
+}
+
+/// Finds the fields of a state that derives [`Items`], and none for a state that does not.
+#[doc(hidden)]
+pub struct Fields<'a, T>(pub &'a T);
+
+impl<T: Items> Fields<'_, T> {
+    pub fn fields(&self) -> Vec<Item> {
+        self.0.items()
+    }
+}
+
+/// The fallback of [`Fields`]: an inherent method wins over a method of a trait.
+#[doc(hidden)]
+pub trait NoFields {
+    fn fields(&self) -> Vec<Item> {
+        Vec::new()
+    }
+}
+impl<T> NoFields for Fields<'_, T> {}
 
 /// A view without state, for building one by hand with [`AnyView::add_item`].
 impl ViewState for () {}
@@ -448,11 +615,64 @@ impl<T: ViewState> ErasedView for ViewCore<T> {
 
     fn to_components(&self) -> Vec<Value> {
         let children = self.core.children();
+        if matches!(self.core.kind, Kind::Layout) {
+            return children.iter().map(Item::to_component_dict).collect();
+        }
         let rows = (0..5).map(|row| {
             let row = children.iter().filter(|item| *item.0.common().rendered_row.lock() == Some(row));
             row.map(Item::to_component_dict).collect::<Vec<_>>()
         });
         rows.filter(|row| !row.is_empty()).map(|row| json!({ "type": 1, "components": row })).collect()
+    }
+
+    fn to_modal(&self) -> Result<Value> {
+        let Kind::Modal(parts) = &self.core.kind else {
+            return Err(Error::type_("expected a modal, not another view"));
+        };
+        let mut children = self.core.children();
+        children.sort_by_key(|item| item.row().unwrap_or(0));
+        let components = children.iter().map(|item| {
+            let component = item.to_component_dict();
+            let needs_row = matches!(
+                item.type_(),
+                ComponentType::TextInput
+                    | ComponentType::Select
+                    | ComponentType::UserSelect
+                    | ComponentType::RoleSelect
+                    | ComponentType::MentionableSelect
+                    | ComponentType::ChannelSelect
+            );
+            if needs_row { json!({ "type": 1, "components": [component] }) } else { component }
+        });
+        let components: Vec<_> = components.collect();
+        let parts = parts.lock();
+        let title = parts.title.as_ref().ok_or_else(|| Error::value("Modal must have a title"))?;
+        Ok(json!({ "custom_id": parts.custom_id, "title": title, "components": components }))
+    }
+
+    fn submit(self: Arc<Self>, interaction: Interaction) -> BoxFuture<'static, ()> {
+        Box::pin(async move {
+            if self.is_finished() {
+                return;
+            }
+            let run = async {
+                self.set_timeout(self.timeout());
+                self.core.fill(&interaction);
+                if !self.read().await?.interaction_check(interaction.clone()).await? {
+                    return Ok(());
+                }
+                self.write().await?.on_submit(interaction.clone()).await?;
+                let view: Arc<dyn ErasedView> = self.clone();
+                view.finish(false);
+                Ok(())
+            };
+            if let Err(error) = guarded(run).await {
+                let state = self.state.read().await;
+                if let Err(error) = guarded(state.__on_modal_error(interaction, error)).await {
+                    log::error!("Ignoring exception in on_error of a modal: {error:?}");
+                }
+            }
+        })
     }
 
     fn dispatch(self: Arc<Self>, item: Item, interaction: Interaction) -> BoxFuture<'static, ()> {
@@ -488,57 +708,194 @@ impl<T: ViewState> ErasedView for ViewCore<T> {
     }
 }
 
-/// Components under a message, with the state that their callbacks work on.
-///
-/// ```no_run
-/// use discord::prelude::*;
-///
-/// #[derive(Default)]
-/// struct Confirm {
-///     value: Option<bool>,
-/// }
-///
-/// #[ui::view(timeout = 60)]
-/// impl Confirm {
-///     #[ui::button(label = "Confirm", style = ButtonStyle::Green)]
-///     async fn confirm(&mut self, interaction: Interaction, button: Button) {
-///         interaction.response.send_message("Confirmed").await?;
-///         self.value = Some(true);
-///         self.stop();
-///     }
-/// }
-///
-/// # async fn f(ctx: Context) -> discord::Result<()> {
-/// let view = View::new(Confirm::default());
-/// ctx.send("Are you sure?").view(&view).await?;
-/// view.wait().await;
-/// if view.state().await.value == Some(true) { /* ... */ }
-/// # Ok(()) }
-/// ```
-///
-/// Cloning a view is cheap, and clones are the same view. All methods of [`AnyView`] work here too.
-pub struct View<T: ViewState = ()> {
-    inner: Arc<ViewCore<T>>,
-    any: AnyView,
+/// Declares the typed handles, which differ in what they are made of and share everything else.
+macro_rules! view_types {
+    ($($(#[$meta:meta])* $name:ident)*) => {$(
+        $(#[$meta])*
+        pub struct $name<T: ViewState = ()> {
+            inner: Arc<ViewCore<T>>,
+            any: AnyView,
+        }
+
+        impl<T: ViewState> $name<T> {
+            /// Gets back the typed view from one of any type, such as [`Button::view`](super::Button::view)
+            /// returns. `None` if it has another state type.
+            pub fn downcast(view: &AnyView) -> Option<Self> {
+                let core: Arc<dyn Any + Send + Sync> = view.0.clone();
+                Some(Self { inner: core.downcast().ok()?, any: view.clone() })
+            }
+        }
+
+        impl<T: ViewState> Clone for $name<T> {
+            fn clone(&self) -> Self {
+                Self { inner: self.inner.clone(), any: self.any.clone() }
+            }
+        }
+
+        impl<T: ViewState> std::ops::Deref for $name<T> {
+            type Target = AnyView;
+            fn deref(&self) -> &AnyView {
+                &self.any
+            }
+        }
+
+        impl<T: ViewState> fmt::Debug for $name<T> {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                self.any.fmt(f)
+            }
+        }
+
+        impl<T: ViewState> $name<T> {
+            /// The state, for reading. Callbacks with `&mut self` wait until the result is dropped, so do
+            /// not keep it across [`wait`](AnyView::wait).
+            pub async fn state(&self) -> RwLockReadGuard<'_, T> {
+                self.inner.state.read().await
+            }
+
+            /// The state, for changing it from outside of a callback.
+            pub async fn state_mut(&self) -> RwLockWriteGuard<'_, T> {
+                self.inner.state.write().await
+            }
+        }
+
+        impl<T: ViewState> IntoView for $name<T> {
+            fn into_view(self) -> Option<AnyView> {
+                Some(self.any)
+            }
+        }
+        impl<T: ViewState> IntoView for &$name<T> {
+            fn into_view(self) -> Option<AnyView> {
+                Some(self.any.clone())
+            }
+        }
+    )*};
 }
 
-impl<T: ViewState> Clone for View<T> {
-    fn clone(&self) -> Self {
-        Self { inner: self.inner.clone(), any: self.any.clone() }
-    }
+view_types! {
+    /// Components under a message, with the state that their callbacks work on.
+    ///
+    /// ```no_run
+    /// use discord::prelude::*;
+    ///
+    /// #[derive(Default)]
+    /// struct Confirm {
+    ///     value: Option<bool>,
+    /// }
+    ///
+    /// #[ui::view(timeout = 60)]
+    /// impl Confirm {
+    ///     #[ui::button(label = "Confirm", style = ButtonStyle::Green)]
+    ///     async fn confirm(&mut self, interaction: Interaction, button: Button) {
+    ///         interaction.response.send_message("Confirmed").await?;
+    ///         self.value = Some(true);
+    ///         self.stop();
+    ///     }
+    /// }
+    ///
+    /// # async fn f(ctx: Context) -> discord::Result<()> {
+    /// let view = View::new(Confirm::default());
+    /// ctx.send("Are you sure?").view(&view).await?;
+    /// view.wait().await;
+    /// if view.state().await.value == Some(true) { /* ... */ }
+    /// # Ok(()) }
+    /// ```
+    ///
+    /// Cloning a view is cheap, and clones are the same view. All methods of [`AnyView`] work here too.
+    View
+
+    /// A message that is built from components, with the state that their callbacks work on.
+    ///
+    /// The message has no content or embeds; use [`TextDisplay`](super::TextDisplay) and the other
+    /// items. A layout view holds up to 40 items, counting those inside other items.
+    ///
+    /// ```no_run
+    /// use discord::prelude::*;
+    /// use discord::ui::{ActionRow, Container, LayoutView, Separator, TextDisplay};
+    ///
+    /// #[derive(ui::Items)]
+    /// struct Layout {
+    ///     #[item(Container::new((TextDisplay::new("# Hello"), Separator::new())))]
+    ///     container: Container,
+    ///     #[item(ActionRow::new(()))]
+    ///     action_row: ActionRow,
+    /// }
+    ///
+    /// #[ui::view]
+    /// impl Layout {
+    ///     #[ui::button(parent = action_row, label = "Click me")]
+    ///     async fn click(&mut self, interaction: Interaction, button: Button) {
+    ///         interaction.response.send_message("Clicked!").await?;
+    ///     }
+    /// }
+    ///
+    /// # async fn f(channel: discord::TextChannel) -> discord::Result<()> {
+    /// channel.send("").view(LayoutView::new(Layout::default())).await?;
+    /// # Ok(()) }
+    /// ```
+    LayoutView
+
+    /// A form that pops up in response to an interaction.
+    ///
+    /// ```no_run
+    /// use discord::prelude::*;
+    /// use discord::ui::{Modal, TextInput};
+    ///
+    /// #[derive(ui::Items)]
+    /// struct Feedback {
+    ///     #[item(TextInput::new().label("Name"))]
+    ///     name: TextInput,
+    /// }
+    ///
+    /// #[ui::modal(title = "Feedback")]
+    /// impl Feedback {
+    ///     async fn on_submit(&self, interaction: Interaction) {
+    ///         interaction.response.send_message(format!("Thanks, {}!", self.name.value())).await?;
+    ///     }
+    /// }
+    ///
+    /// # async fn f(interaction: Interaction) -> discord::Result<()> {
+    /// interaction.response.send_modal(Modal::new(Feedback::default())).await?;
+    /// # Ok(()) }
+    /// ```
+    Modal
 }
 
-impl<T: ViewState> std::ops::Deref for View<T> {
-    type Target = AnyView;
-    fn deref(&self) -> &AnyView {
-        &self.any
+/// Puts a state and its items into a view.
+#[track_caller]
+fn build<T: ViewState>(state: T, kind: Kind, timeout: Option<Duration>) -> (Arc<ViewCore<T>>, AnyView) {
+    let (fields, items) = (state.__fields(), state.__items());
+    let mut inner = Arc::new(ViewCore {
+        core: Core::new(T::__timeout().unwrap_or(timeout), kind),
+        address: (0, TypeId::of::<T>()),
+        state: AsyncRwLock::new(state),
+    });
+    if let Some(core) = Arc::get_mut(&mut inner) {
+        core.address = address(core.state.get_mut());
     }
-}
+    let any = AnyView(inner.clone());
+    VIEWS.lock().insert(inner.address, Arc::downgrade(&any.0));
 
-impl<T: ViewState> fmt::Debug for View<T> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.any.fmt(f)
+    let check = |result: Result<()>| {
+        if let Err(error) = result {
+            panic!("{}: {error}", std::any::type_name::<T>());
+        }
+    };
+    for field in fields {
+        check(any.add_item(field));
     }
+    for ItemDef { item, callback, parent } in items {
+        let (core, this) = (Arc::downgrade(&inner), Arc::downgrade(&item.0));
+        *item.0.common().callback.write() =
+            Some(Arc::new(move |interaction| match (core.upgrade(), this.upgrade()) {
+                (Some(core), Some(item)) => callback(core, interaction, Item(item)),
+                _ => Box::pin(async { Ok(()) }),
+            }));
+        check(match parent {
+            Some(parent) => parent.push(item),
+            None => any.add_item(item),
+        });
+    }
+    (inner, any)
 }
 
 impl<T: ViewState> View<T> {
@@ -550,47 +907,133 @@ impl<T: ViewState> View<T> {
     /// row, where discord.py raises `ValueError`.
     #[track_caller]
     pub fn new(state: T) -> Self {
-        let inner = Self::register(Arc::new(ViewCore {
-            core: Core::new(T::__timeout()),
-            address: (0, TypeId::of::<T>()),
-            state: AsyncRwLock::new(state),
-        }));
-        let any = AnyView(inner.clone());
-        let view = Self { inner, any };
-        for ItemDef { item, callback } in T::__items() {
-            let (core, this) = (Arc::downgrade(&view.inner), item.0.clone());
-            let this = Arc::downgrade(&this);
-            *item.0.common().callback.write() =
-                Some(Arc::new(move |interaction| match (core.upgrade(), this.upgrade()) {
-                    (Some(core), Some(item)) => callback(core, interaction, Item(item)),
-                    _ => Box::pin(async { Ok(()) }),
-                }));
-            if let Err(error) = view.add_item(item) {
-                panic!("{}: {error}", std::any::type_name::<T>());
+        let (inner, any) = build(state, Kind::View, DEFAULT_TIMEOUT);
+        Self { inner, any }
+    }
+}
+
+impl<T: ViewState> LayoutView<T> {
+    /// Creates a layout view around its state. The fields of the state come first, then the items of
+    /// the `#[ui::view]` block that have no `parent`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if there are more than 40 items, where discord.py raises `ValueError`.
+    #[track_caller]
+    pub fn new(state: T) -> Self {
+        let (inner, any) = build(state, Kind::Layout, DEFAULT_TIMEOUT);
+        Self { inner, any }
+    }
+}
+
+impl View<()> {
+    /// Makes a view from the components of a message, for changing them. The items do nothing when they
+    /// are used.
+    ///
+    /// Fails if the message has components that only fit in a [`LayoutView`].
+    pub fn from_message(message: &Message) -> Result<Self> {
+        let view = Self::new(());
+        let mut row = 0;
+        for component in &message.components {
+            let Some(item) = from_model(component) else { continue };
+            let children =
+                if item.type_() == ComponentType::ActionRow { item.children() } else { vec![item.clone()] };
+            for child in children {
+                if child.is_v2() {
+                    let kind = child.type_();
+                    return Err(Error::value(format!("{kind:?} cannot be added to View")));
+                }
+                if child.parent().is_some() {
+                    item.remove(&child);
+                }
+                *child.0.common().row.lock() = Some(row);
+                view.add_item(child)?;
             }
+            row += 1;
         }
-        view
+        Ok(view)
     }
+}
 
-    /// Notes where the state ended up in memory.
-    fn register(mut inner: Arc<ViewCore<T>>) -> Arc<ViewCore<T>> {
-        if let Some(core) = Arc::get_mut(&mut inner) {
-            core.address = address(core.state.get_mut());
+impl LayoutView<()> {
+    /// Makes a view from the components of a message, for changing them. The items do nothing when they
+    /// are used.
+    pub fn from_message(message: &Message) -> Result<Self> {
+        let view = Self::new(());
+        for item in message.components.iter().filter_map(from_model) {
+            view.add_item(item)?;
         }
-        let erased: Arc<dyn ErasedView> = inner.clone();
-        VIEWS.lock().insert(inner.address, Arc::downgrade(&erased));
-        inner
+        Ok(view)
+    }
+}
+
+impl<T: ViewState> LayoutView<T> {
+    /// How many items there are in total, which Discord limits to 40.
+    pub fn total_children_count(&self) -> usize {
+        self.walk_children().len()
     }
 
-    /// The state, for reading. Callbacks with `&mut self` wait until the result is dropped, so do not
-    /// keep it across [`wait`](AnyView::wait).
-    pub async fn state(&self) -> RwLockReadGuard<'_, T> {
-        self.inner.state.read().await
+    /// The number of characters in all texts, which Discord limits to 4000.
+    pub fn content_length(&self) -> usize {
+        self.walk_children().iter().map(Item::content_length).sum()
+    }
+}
+
+impl<T: ViewState> Modal<T> {
+    /// Creates a modal around its state, without a timeout unless `#[ui::modal]` sets one.
+    ///
+    /// # Panics
+    ///
+    /// Panics if there are more than 5 items, where discord.py raises `ValueError`.
+    #[track_caller]
+    pub fn new(state: T) -> Self {
+        let parts = ModalParts {
+            title: T::__title().map(str::to_owned),
+            custom_id: T::__custom_id().map_or_else(super::item::random_id, str::to_owned),
+        };
+        let (inner, any) = build(state, Kind::Modal(Mutex::new(parts)), None);
+        Self { inner, any }
     }
 
-    /// The state, for changing it from outside of a callback.
-    pub async fn state_mut(&self) -> RwLockWriteGuard<'_, T> {
-        self.inner.state.write().await
+    fn change(self, change: impl FnOnce(&mut ModalParts)) -> Self {
+        if let Kind::Modal(parts) = &self.inner.core.kind {
+            change(&mut parts.lock());
+        }
+        self
+    }
+
+    fn part<R>(&self, read: impl FnOnce(&ModalParts) -> R) -> Option<R> {
+        match &self.inner.core.kind {
+            Kind::Modal(parts) => Some(read(&parts.lock())),
+            _ => None,
+        }
+    }
+
+    /// Sets the title, up to 45 characters.
+    #[must_use]
+    pub fn title(self, title: impl Into<String>) -> Self {
+        self.change(|parts| parts.title = Some(title.into()))
+    }
+
+    /// Sets the ID that Discord sends back, up to 100 characters. It is random by default.
+    #[must_use]
+    pub fn custom_id(self, custom_id: impl Into<String>) -> Self {
+        self.change(|parts| parts.custom_id = custom_id.into())
+    }
+
+    /// The title.
+    pub fn get_title(&self) -> Option<String> {
+        self.part(|parts| parts.title.clone()).flatten()
+    }
+
+    /// The ID that Discord sends back.
+    pub fn get_custom_id(&self) -> String {
+        self.part(|parts| parts.custom_id.clone()).unwrap_or_default()
+    }
+
+    /// Converts to Discord's JSON. An error if there is no title.
+    pub fn to_dict(&self) -> Result<Value> {
+        self.any.0.to_modal()
     }
 }
 
@@ -614,15 +1057,5 @@ impl IntoView for &AnyView {
 impl IntoView for Option<AnyView> {
     fn into_view(self) -> Option<AnyView> {
         self
-    }
-}
-impl<T: ViewState> IntoView for View<T> {
-    fn into_view(self) -> Option<AnyView> {
-        Some(self.any)
-    }
-}
-impl<T: ViewState> IntoView for &View<T> {
-    fn into_view(self) -> Option<AnyView> {
-        Some(self.any.clone())
     }
 }

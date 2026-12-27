@@ -4,7 +4,7 @@ pub use crate::abc::{self, GuildChannel as _, Messageable, PrivateChannel as _, 
 pub use crate::app_commands;
 pub use crate::events;
 pub use crate::ext::commands::{self, Bot, BucketType, CommandError, Context, GroupMixin};
-pub use crate::ui::{Button, View, ViewState};
+pub use crate::ui::{Button, LayoutView, Modal, Select, TextInput, View, ViewState};
 pub use crate::{
     ButtonStyle, Channel, Client, Color, Colour, Embed, File, Guild, Intents, Interaction, Member,
     MemberOrUser, Message, Object, PermissionOverwrite, Permissions, Role, TextChannel, Thread, User,

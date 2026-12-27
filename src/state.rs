@@ -570,6 +570,11 @@ impl ConnectionState {
         {
             self.view_store.dispatch(kind, custom_id, &interaction);
         }
+        if interaction.type_ == InteractionType::ModalSubmit
+            && let Some(custom_id) = interaction.data.as_ref().and_then(|data| data.custom_id.as_deref())
+        {
+            self.view_store.dispatch_modal(custom_id, &interaction);
+        }
         if matches!(interaction.type_, InteractionType::ApplicationCommand | InteractionType::Autocomplete)
             && let Some(tree) = CommandTree::of(self)
         {

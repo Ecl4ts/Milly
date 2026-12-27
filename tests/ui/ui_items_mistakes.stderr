@@ -1,0 +1,5 @@
+error: `#[item(..)]` takes the item itself, such as `#[item(TextInput::new().label("Name"))]`
+ --> tests/ui/ui_items_mistakes.rs:6:12
+  |
+6 |     #[item(label = "Name")]
+  |            ^^^^^^^^^^^^^^

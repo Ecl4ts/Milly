@@ -352,6 +352,21 @@ impl Client {
         self.state.view_store.persistent_views()
     }
 
+    /// Registers a type of item that is found by its custom ID. See [`DynamicItem`](crate::ui::DynamicItem).
+    ///
+    /// # Panics
+    ///
+    /// Panics if the template of the item is not a valid pattern.
+    #[track_caller]
+    pub fn add_dynamic_items<T: crate::ui::DynamicItem>(&self) {
+        self.state.view_store.add_dynamic(crate::ui::dynamic::Dynamic::of::<T>());
+    }
+
+    /// Stops handling a type of item that was registered with [`Self::add_dynamic_items`].
+    pub fn remove_dynamic_items<T: crate::ui::DynamicItem>(&self) {
+        self.state.view_store.remove_dynamic(&crate::ui::dynamic::Dynamic::of::<T>());
+    }
+
     /// Listens to a persistent view that was sent earlier, usually before a restart. The view needs no
     /// timeout and a custom ID on every item.
     pub fn add_view(&self, view: impl IntoView) -> AddView {

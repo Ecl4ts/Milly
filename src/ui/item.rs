@@ -8,9 +8,10 @@ use serde_json::Value;
 
 use super::view::{AnyView, ErasedView};
 use crate::Interaction;
+use crate::components;
 use crate::enums::ComponentType;
 use crate::errors::{Error, Result};
-use crate::interactions::InteractionData;
+use crate::interactions::{InteractionData, SubmittedComponent};
 use crate::internal::{BoxFuture, Mutex, RwLock};
 
 /// What differs between components: the changeable settings of a button, a select menu and so on.
@@ -35,6 +36,14 @@ pub(crate) trait Component: Send + 'static {
     }
     /// Takes over the values of an interaction before the callback runs.
     fn refresh_state(&mut self, _interaction: &Interaction, _data: &InteractionData) {}
+    /// Takes over what was entered in a modal.
+    fn handle_submit(&mut self, _: &Interaction, _: &InteractionData, _submitted: &SubmittedComponent) {}
+    /// Takes over the settings of an edited message.
+    fn refresh_component(&mut self, _component: &components::Component) {}
+    /// How many characters of text it shows, which a message limits.
+    fn content_length(&self) -> usize {
+        0
+    }
 }
 
 pub(crate) type ItemCallback = Arc<dyn Fn(Interaction) -> BoxFuture<'static, Result<()>> + Send + Sync>;
@@ -59,8 +68,12 @@ pub(crate) struct Common {
     pub(crate) view: RwLock<Option<Weak<dyn ErasedView>>>,
     pub(crate) parent: RwLock<Option<Weak<dyn AnyItem>>>,
     pub(crate) children: RwLock<Vec<Item>>,
+    /// The accessory of a section, or the component of a label.
+    pub(crate) accessory: RwLock<Option<Item>>,
     pub(crate) callback: RwLock<Option<ItemCallback>>,
     pub(crate) check: RwLock<Option<ItemCheck>>,
+    /// Set if the custom ID decides which type handles the item.
+    pub(crate) dynamic: RwLock<Option<Arc<super::dynamic::Dynamic>>>,
 }
 
 /// An item whose component type is not known at compile time.
@@ -133,7 +146,9 @@ impl Item {
 
     /// Whether the item keeps working after a restart, which needs a custom ID that you chose.
     pub fn is_persistent(&self) -> bool {
-        !self.is_dispatchable() || *self.0.common().provided_custom_id.lock()
+        !self.is_dispatchable()
+            || self.0.common().dynamic.read().is_some()
+            || *self.0.common().provided_custom_id.lock()
     }
 
     pub(crate) fn is_v2(&self) -> bool {
@@ -173,17 +188,101 @@ impl Item {
     /// This item's children, their children and so on.
     pub fn walk_children(&self) -> Vec<Self> {
         let mut out = Vec::new();
-        for child in self.children() {
+        for child in self.nested() {
             out.push(child.clone());
             out.extend(child.walk_children());
         }
         out
     }
 
+    /// The children and the accessory.
+    fn nested(&self) -> Vec<Self> {
+        let mut out = self.children();
+        out.extend(self.accessory());
+        out
+    }
+
+    pub(crate) fn accessory(&self) -> Option<Self> {
+        self.0.common().accessory.read().clone()
+    }
+
+    pub(crate) fn content_length(&self) -> usize {
+        self.read(|c| c.content_length())
+    }
+
     pub(crate) fn set_view(&self, view: Option<Weak<dyn ErasedView>>) {
         self.0.common().view.write().clone_from(&view);
-        for child in self.children() {
+        for child in self.nested() {
             child.set_view(view.clone());
+        }
+    }
+
+    /// Makes this item the one that contains `child`.
+    fn adopt(&self, child: &Self) {
+        *child.0.common().parent.write() = Some(Arc::downgrade(&self.0));
+        child.set_view(self.0.common().view.read().clone());
+    }
+
+    fn disown(&self) {
+        *self.0.common().parent.write() = None;
+        self.set_view(None);
+    }
+
+    /// Puts an item inside this one, checking the limits of the layout view that both end up in.
+    pub(crate) fn push(&self, child: Self) -> Result<()> {
+        let children = self.children();
+        match self.type_() {
+            ComponentType::ActionRow if children.iter().map(Self::width).sum::<u8>() + child.width() > 5 => {
+                return Err(Error::value("maximum number of children exceeded"));
+            }
+            ComponentType::Section if children.len() >= 3 => {
+                return Err(Error::value("maximum number of children exceeded (3)"));
+            }
+            _ => {}
+        }
+        if let Some(view) = self.view() {
+            view.0.core().check_space(&child)?;
+        }
+        self.0.common().children.write().push(child.clone());
+        self.adopt(&child);
+        Ok(())
+    }
+
+    pub(crate) fn set_accessory(&self, accessory: Self) {
+        let old = self.0.common().accessory.write().replace(accessory.clone());
+        if let Some(old) = old {
+            old.disown();
+        }
+        self.adopt(&accessory);
+    }
+
+    pub(crate) fn remove(&self, child: &Self) {
+        let mut children = self.0.common().children.write();
+        let before = children.len();
+        children.retain(|c| c != child);
+        if children.len() != before {
+            drop(children);
+            child.disown();
+        }
+    }
+
+    /// Puts another item in the place of a child or the accessory.
+    pub(crate) fn swap(&self, old: &Self, new: &Self) {
+        for child in self.0.common().children.write().iter_mut().filter(|child| *child == old) {
+            *child = new.clone();
+        }
+        let mut accessory = self.0.common().accessory.write();
+        if accessory.as_ref() == Some(old) {
+            *accessory = Some(new.clone());
+        }
+        drop(accessory);
+        self.adopt(new);
+    }
+
+    pub(crate) fn clear(&self) {
+        let children = std::mem::take(&mut *self.0.common().children.write());
+        for child in children {
+            child.disown();
         }
     }
 
@@ -191,6 +290,17 @@ impl Item {
         let mut dict = self.read(|c| c.to_dict());
         if let Some(id) = self.id() {
             dict["id"] = id.into();
+        }
+        let children = || self.children().iter().map(Self::to_component_dict).collect::<Vec<_>>();
+        let accessory = || self.accessory().map(|item| item.to_component_dict());
+        match self.type_() {
+            ComponentType::ActionRow | ComponentType::Container => dict["components"] = children().into(),
+            ComponentType::Section => {
+                dict["components"] = children().into();
+                dict["accessory"] = accessory().into();
+            }
+            ComponentType::Label => dict["component"] = accessory().into(),
+            _ => {}
         }
         dict
     }
@@ -236,13 +346,63 @@ impl IntoItem for Item {
         self
     }
 }
-impl<T: IntoItem + Clone> IntoItem for &T {
+impl IntoItem for &Item {
     fn into_item(self) -> Item {
-        self.clone().into_item()
+        self.clone()
     }
 }
 
-/// Lets view callbacks take an item as its own type.
+/// Several things that can be put in a component: a tuple of up to twelve items, a list of items, one item, or
+/// `()` for nothing.
+#[diagnostic::on_unimplemented(message = "`{Self}` is not an item or a tuple or list of items")]
+pub trait IntoItems {
+    /// Gets the items.
+    fn into_items(self) -> Vec<Item>;
+}
+impl<T: IntoItem> IntoItems for T {
+    fn into_items(self) -> Vec<Item> {
+        vec![self.into_item()]
+    }
+}
+impl<T: IntoItem> IntoItems for Vec<T> {
+    fn into_items(self) -> Vec<Item> {
+        self.into_iter().map(T::into_item).collect()
+    }
+}
+impl<T: IntoItem, const N: usize> IntoItems for [T; N] {
+    fn into_items(self) -> Vec<Item> {
+        self.into_iter().map(T::into_item).collect()
+    }
+}
+macro_rules! tuples {
+    ($($name:ident)*) => {
+        impl<$($name: IntoItem),*> IntoItems for ($($name,)*) {
+            #[allow(non_snake_case, reason = "the type parameters double as variables")]
+            fn into_items(self) -> Vec<Item> {
+                let ($($name,)*) = self;
+                vec![$($name.into_item()),*]
+            }
+        }
+        tuples!(@next $($name)*);
+    };
+    (@next) => {};
+    (@next $first:ident $($rest:ident)*) => { tuples!($($rest)*); };
+}
+tuples!(A B C D E F G H I J K L);
+
+/// An item type that a field with `#[item]` can have. The name is that of the field.
+#[doc(hidden)]
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not an item",
+    note = "a field with `#[item]` has a type from `discord::ui`, such as `TextInput`"
+)]
+pub trait NamedItem: IntoItem + Clone {
+    fn named(self, name: &'static str) -> Self;
+}
+
+/// Turns an [`Item`] back into its own type, such as `TextInput::from_item(&item)`.
+///
+/// It also lets view callbacks take an item as its own type.
 #[diagnostic::on_unimplemented(message = "`{Self}` is not an item that a callback can receive")]
 pub trait FromItem: Sized {
     /// Converts the item, failing if it is of another type.
@@ -267,6 +427,10 @@ pub(crate) fn random_id() -> String {
 /// `Arc<Inner<State>>`.
 macro_rules! item_methods {
     ($name:ident($state:ty)) => {
+        $crate::ui::item::item_methods!($name($state), |_item| true);
+    };
+    // The condition tells apart types that share a state.
+    ($name:ident($state:ty), |$item:ident| $matches:expr) => {
         impl $name {
             pub(crate) fn from_component(component: $state) -> Self {
                 Self(::std::sync::Arc::new($crate::ui::item::Inner {
@@ -300,11 +464,14 @@ macro_rules! item_methods {
                 self
             }
 
-            #[doc(hidden)]
-            #[must_use]
-            pub fn __named(self, name: &'static str) -> Self {
-                *self.0.common.name.lock() = Some(name);
-                self
+            /// The number that identifies the item in its message, if it was set or came from Discord.
+            pub fn get_id(&self) -> Option<i32> {
+                *self.0.common.id.lock()
+            }
+
+            /// The row that was asked for.
+            pub fn get_row(&self) -> Option<u8> {
+                *self.0.common.row.lock()
             }
 
             /// Only lets interactions through for which this returns true.
@@ -326,14 +493,27 @@ macro_rules! item_methods {
             }
         }
 
+        impl $crate::ui::item::NamedItem for $name {
+            fn named(self, name: &'static str) -> Self {
+                *self.0.common.name.lock() = Some(name);
+                self
+            }
+        }
         impl $crate::ui::IntoItem for $name {
             fn into_item(self) -> $crate::ui::Item {
                 $crate::ui::Item(self.0)
             }
         }
+        impl $crate::ui::IntoItem for &$name {
+            fn into_item(self) -> $crate::ui::Item {
+                self.item()
+            }
+        }
         impl $crate::ui::FromItem for $name {
             fn from_item(item: &$crate::ui::Item) -> $crate::Result<Self> {
-                item.downcast().map(Self).ok_or_else(|| $crate::ui::item::wrong_type(item, stringify!($name)))
+                let $item = item;
+                let found = if $matches { item.downcast() } else { None };
+                found.map(Self).ok_or_else(|| $crate::ui::item::wrong_type(item, stringify!($name)))
             }
         }
         impl PartialEq for $name {
@@ -345,3 +525,74 @@ macro_rules! item_methods {
     };
 }
 pub(crate) use item_methods;
+
+/// Declares the settings of a component: a chained method, a getter and a setter for each.
+///
+/// `plain` takes the type itself, `into` what converts to it, `nullable` an optional value and `custom_id` the
+/// custom ID, which persistent views need to know about.
+macro_rules! item_fields {
+    ($name:ident { $($(#[$doc:meta])* $kind:ident $field:ident / $get:ident / $set:ident: $ty:ty = $($path:ident).+;)* }) => {
+        impl $name {
+            $(
+                $crate::ui::item::item_fields!(@$kind [$(#[$doc])*] $field $get $set [$ty] [$($path).+]);
+            )*
+        }
+    };
+    (@plain $($rest:tt)*) => { $crate::ui::item::item_fields!(@emit [] [] $($rest)*); };
+    (@into $($rest:tt)*) => { $crate::ui::item::item_fields!(@emit [into] [] $($rest)*); };
+    (@nullable $($rest:tt)*) => { $crate::ui::item::item_fields!(@emit [nullable] [] $($rest)*); };
+    (@custom_id $($rest:tt)*) => { $crate::ui::item::item_fields!(@emit [into] [provided] $($rest)*); };
+    (@param [] $ty:ty) => { $ty };
+    (@param [into] $ty:ty) => { impl Into<$ty> };
+    (@param [nullable] $ty:ty) => { impl $crate::utils::IntoNullable<$ty> };
+    (@out [nullable] $ty:ty) => { Option<$ty> };
+    (@out [$($how:ident)?] $ty:ty) => { $ty };
+    (@value [] $value:ident) => { $value };
+    (@value [into] $value:ident) => { $value.into() };
+    (@value [nullable] $value:ident) => { $value.into_nullable() };
+    (@mark [] $item:ident) => {};
+    (@mark [provided] $item:ident) => { *$item.0.common.provided_custom_id.lock() = true; };
+    (@emit $how:tt $mark:tt [$($doc:tt)*] $field:ident $get:ident $set:ident [$ty:ty] [$($path:ident).+]) => {
+        $($doc)*
+        #[must_use]
+        pub fn $field(self, value: $crate::ui::item::item_fields!(@param $how $ty)) -> Self {
+            self.$set(value);
+            self
+        }
+
+        #[doc = concat!("The current value of [`", stringify!($field), "`](Self::", stringify!($field), ").")]
+        pub fn $get(&self) -> $crate::ui::item::item_fields!(@out $how $ty) {
+            self.0.component.lock().$($path).+.clone()
+        }
+
+        #[doc = concat!("Changes [`", stringify!($field), "`](Self::", stringify!($field),
+            ") of an existing item. If it was already sent, edit the message to show it.")]
+        pub fn $set(&self, value: $crate::ui::item::item_fields!(@param $how $ty)) {
+            let value = $crate::ui::item::item_fields!(@value $how value);
+            self.0.component.lock().$($path).+ = value;
+            $crate::ui::item::item_fields!(@mark $mark self);
+        }
+    };
+}
+pub(crate) use item_fields;
+
+/// Gives an item type the `callback` method.
+macro_rules! item_callback {
+    ($name:ident) => {
+        impl $name {
+            /// Sets what happens when the item is used.
+            #[must_use]
+            pub fn callback<Fut>(
+                self,
+                callback: impl Fn($crate::Interaction) -> Fut + Send + Sync + 'static,
+            ) -> Self
+            where
+                Fut: Future<Output = $crate::Result<()>> + Send + 'static,
+            {
+                *self.0.common.callback.write() = Some(::std::sync::Arc::new(move |i| Box::pin(callback(i))));
+                self
+            }
+        }
+    };
+}
+pub(crate) use item_callback;

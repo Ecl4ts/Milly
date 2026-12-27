@@ -933,6 +933,16 @@ impl IntoNullable<String> for &str {
         Some(self.to_owned())
     }
 }
+macro_rules! into_emoji {
+    ($($type:ty),*) => {
+        $(impl IntoNullable<crate::PartialEmoji> for $type {
+            fn into_nullable(self) -> Option<crate::PartialEmoji> {
+                Some(self.into())
+            }
+        })*
+    };
+}
+into_emoji!(&str, String, crate::Emoji, &crate::Emoji, &crate::PartialEmoji);
 impl IntoNullable<String> for &String {
     fn into_nullable(self) -> Option<String> {
         Some(self.clone())

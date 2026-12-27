@@ -404,15 +404,38 @@ app_modifiers! {
 /// `None` for never.
 #[proc_macro_attribute]
 pub fn ui_view(args: TokenStream, item: TokenStream) -> TokenStream {
+    ui_block(args, item, ui::Kind::View)
+}
+
+/// Turns an `impl` block into a modal. The functions `on_submit`, `interaction_check`, `on_timeout` and
+/// `on_error` become its hooks, and `on_submit` may take `&self` or `&mut self`.
+///
+/// `title` is the text at the top, `timeout` the number of seconds until the modal stops waiting (never
+/// by default), and `custom_id` a fixed ID instead of a random one.
+#[proc_macro_attribute]
+pub fn ui_modal(args: TokenStream, item: TokenStream) -> TokenStream {
+    ui_block(args, item, ui::Kind::Modal)
+}
+
+fn ui_block(args: TokenStream, item: TokenStream, kind: ui::Kind) -> TokenStream {
     let block = match syn::parse::<syn::ItemImpl>(item) {
         Ok(block) => block,
         Err(error) => {
-            return syn::Error::new(error.span(), "`#[ui::view]` goes on an `impl` block")
-                .to_compile_error()
-                .into();
+            let message = format!("`#[ui::{}]` goes on an `impl` block", kind.name());
+            return syn::Error::new(error.span(), message).to_compile_error().into();
         }
     };
-    ui::view(args.into(), block).unwrap_or_else(|error| error.to_compile_error()).into()
+    ui::view(args.into(), block, kind).unwrap_or_else(|error| error.to_compile_error()).into()
+}
+
+/// Makes the fields marked with `#[item(..)]` the items of a view or modal, from top to bottom.
+///
+/// The expression in the attribute creates the item, and can use the fields above it. If every marked
+/// field has one, the struct also gets `Default`, with the default value for fields that are not items.
+#[proc_macro_derive(Items, attributes(item))]
+pub fn derive_items(item: TokenStream) -> TokenStream {
+    let input = syn::parse_macro_input!(item as syn::DeriveInput);
+    ui::items(input).unwrap_or_else(|error| error.to_compile_error()).into()
 }
 
 /// Adds a button to a view. The function is called with the interaction and the button.
@@ -496,4 +519,14 @@ pub fn app_commands_enum(item: TokenStream) -> TokenStream {
 #[proc_macro_derive(FlagConverter, attributes(flags, flag))]
 pub fn commands_flag_converter(item: TokenStream) -> TokenStream {
     derives::derive(syn::parse_macro_input!(item), derives::flag_converter).into()
+}
+
+/// Adds a select menu to a view. The function is called with the interaction and the menu.
+///
+/// `cls` picks the kind of menu, such as `cls = UserSelect`; without it, it is a `Select` with `options`.
+#[proc_macro_attribute]
+pub fn ui_select(_args: TokenStream, item: TokenStream) -> TokenStream {
+    let error = ui::stray("select", proc_macro2::Span::call_site()).to_compile_error();
+    let item = proc_macro2::TokenStream::from(item);
+    quote::quote!(#error #item).into()
 }

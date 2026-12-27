@@ -115,7 +115,7 @@ pub struct MessageExtras {
     pub(crate) poll: Option<Arc<PollData>>,
     pub(crate) thread: Option<Arc<ThreadData>>,
     pub(crate) call: Option<CallData>,
-    interaction: Option<InteractionData>,
+    pub(crate) interaction: Option<InteractionData>,
     interaction_metadata: Option<InteractionMetadataData>,
     snapshots: Vec<Arc<MessageSnapshotData>>,
 }

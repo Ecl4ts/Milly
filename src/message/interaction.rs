@@ -16,9 +16,9 @@ use crate::state::State;
 use crate::user::{User, UserData};
 
 #[derive(Clone, Debug, Deserialize)]
-pub(super) struct InteractionData {
+pub(crate) struct InteractionData {
     #[serde(deserialize_with = "internal::id")]
-    id: u64,
+    pub(crate) id: u64,
     #[serde(rename = "type")]
     type_: InteractionType,
     #[serde(default, deserialize_with = "internal::nullable")]

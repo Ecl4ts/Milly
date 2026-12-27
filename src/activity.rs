@@ -777,12 +777,6 @@ impl fmt::Debug for CustomActivity {
     }
 }
 
-impl IntoNullable<PartialEmoji> for &str {
-    fn into_nullable(self) -> Option<PartialEmoji> {
-        Some(PartialEmoji::new(self))
-    }
-}
-
 /// Any activity. This is what [`Member::activities`](crate::Member::activities) contains, and every
 /// activity type converts into it.
 ///

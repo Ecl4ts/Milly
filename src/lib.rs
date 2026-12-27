@@ -166,7 +166,7 @@ pub mod __private {
         Flag, FlagOptions, convert_flags, default_flags, flag_value, flags_option,
     };
     pub use crate::registry::*;
-    pub use crate::ui::{FromItem, ItemDef, ViewCore, ViewState};
+    pub use crate::ui::{Fields, FromItem, ItemDef, NamedItem, NoFields, ViewCore, ViewState};
     pub use inventory;
 }
 

@@ -667,7 +667,7 @@ impl InteractionResponse {
     pub async fn send_modal(&self, modal: impl IntoView) -> Result<InteractionCallbackResponse> {
         self.check()?;
         let modal = modal.into_view().ok_or_else(|| Error::type_("expected a modal"))?;
-        let data = modal.0.to_modal().ok_or_else(|| Error::type_("expected a modal, not another view"))?;
+        let data = modal.0.to_modal()?;
         let body = json!({ "type": InteractionResponseType::Modal.value(), "data": data });
         let response = self.create(InteractionResponseType::Modal, body.into()).await?;
         modal.0.attached(&self.shared.state, None);

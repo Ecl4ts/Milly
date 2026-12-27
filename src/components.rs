@@ -139,7 +139,7 @@ components! {
         pub sku_id: Option<u64>,
     }
 
-    /// A select menu of any type. To make one, use `ui::Select` or its relatives.
+    /// A select menu of any type. To make one, use [`ui::Select`](crate::ui::Select) or its relatives.
     SelectMenu(SelectMenu) = 3 | 5 | 6 | 7 | 8 {
         /// What can be selected: a `ComponentType` such as `Select` or `UserSelect`.
         #[serde(rename = "type")]
@@ -172,7 +172,7 @@ components! {
         pub default_values: Vec<SelectDefaultValue>,
     }
 
-    /// A text box in a modal. To make one, use `ui::TextInput`.
+    /// A text box in a modal. To make one, use [`ui::TextInput`](crate::ui::TextInput).
     TextInput(TextInput) = 4 {
         /// The ID that the text box has in the submitted modal.
         pub custom_id: String,
@@ -289,11 +289,11 @@ components! {
         /// The ID that the component has in the submitted modal.
         pub custom_id: String,
         /// The least number of files, from 0 to 10.
-        #[serde(default = "one")]
-        pub min_values: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub min_values: Option<u32>,
         /// The greatest number of files, from 1 to 10.
-        #[serde(default = "one")]
-        pub max_values: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub max_values: Option<u32>,
         /// Whether files have to be given.
         #[serde(default = "yes")]
         pub required: bool,
@@ -319,11 +319,11 @@ components! {
         #[serde(default = "yes")]
         pub required: bool,
         /// The least number of options to tick.
-        #[serde(default)]
-        pub min_values: u32,
-        /// The greatest number of options to tick.
-        #[serde(default = "one")]
-        pub max_values: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub min_values: Option<u32>,
+        /// The greatest number of options to tick. Discord takes the number of options if it is not given.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub max_values: Option<u32>,
         /// The options.
         #[serde(default, deserialize_with = "internal::lenient", skip_serializing_if = "Vec::is_empty")]
         pub options: Vec<CheckboxGroupOption>,
@@ -433,6 +433,20 @@ impl Component {
     }
 
     /// Lets the images and files in the component be downloaded.
+    /// The custom ID, for components that have one.
+    pub(crate) fn custom_id(&self) -> Option<&str> {
+        match self {
+            Self::Button(c) => c.custom_id.as_deref(),
+            Self::SelectMenu(c) => Some(&c.custom_id),
+            Self::TextInput(c) => Some(&c.custom_id),
+            Self::FileUpload(c) => Some(&c.custom_id),
+            Self::RadioGroup(c) => Some(&c.custom_id),
+            Self::CheckboxGroup(c) => Some(&c.custom_id),
+            Self::Checkbox(c) => Some(&c.custom_id),
+            _ => None,
+        }
+    }
+
     pub(crate) fn connect(&mut self, http: &HTTPClient) {
         match self {
             Self::ActionRow(ActionRow { children, .. }) | Self::Container(Container { children, .. }) => {
@@ -479,6 +493,17 @@ macro_rules! options {
             /// Whether the option is chosen at first.
             #[serde(default)]
             pub default: bool,
+        }
+
+        impl From<&str> for $name {
+            fn from(label: &str) -> Self {
+                Self::new(label)
+            }
+        }
+        impl From<String> for $name {
+            fn from(label: String) -> Self {
+                Self::new(label)
+            }
         }
 
         impl $name {

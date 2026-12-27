@@ -22,13 +22,14 @@ For whoever continues this work. `CLAUDE.md` has the rules and the architecture.
   `tests/{commands,converters,flags,help}.rs`; `tests/data/help.json` is the output of discord.py itself.
 - **Phase 5, application commands:** the tree, slash commands, context menus, groups, checks, transformers,
   autocomplete, translation, and hybrid commands. Tests: `tests/{app_commands,hybrid}.rs`, `tests/ui/`.
+- **Phase 6, ui:** every select, layout views and their items, modals and their inputs, dynamic items, persistent
+  views, refresh on MESSAGE_UPDATE. Tests: `tests/{views,ui}.rs`; expected payloads come from discord.py itself.
 
 ## Next, in this order (work on `main`, no parallel branches)
 
-1. Phases 6 to 11 as in the brief: ui, tasks, voice, parity sweep, memory, release.
+1. Phases 7 to 11 as in the brief: tasks, voice, parity sweep, memory, release.
 
 ## Known problems
 
 - There is no `.env`, so nothing has been tested against real Discord.
 - Voice events reach the cache, but not a voice client, until phase 8.
-- MESSAGE_UPDATE does not refresh the components of a view yet; do it in the ui phase.

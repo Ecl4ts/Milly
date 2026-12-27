@@ -1,0 +1,17 @@
+error[E0277]: `std::string::String` is not an item
+ --> tests/ui/ui_items_wrong_type.rs:6:11
+  |
+6 |     name: String,
+  |           ^^^^^^ the trait `discord::ui::NamedItem` is not implemented for `std::string::String`
+  |
+  = note: a field with `#[item]` has a type from `discord::ui`, such as `TextInput`
+  = help: the following other types implement trait `discord::ui::NamedItem`:
+            discord::prelude::Button
+            discord::prelude::Select
+            discord::prelude::TextInput
+            discord::ui::ActionRow
+            discord::ui::ChannelSelect
+            discord::ui::Checkbox
+            discord::ui::CheckboxGroup
+            discord::ui::Container
+          and $N others

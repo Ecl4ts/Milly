@@ -127,6 +127,18 @@ Where the port had to choose, and why. Newest sections last.
   debug log. A scheduled event update keeps the creator that is already known.
 - A view callback locks the state of its view, so two callbacks of one view do not run at once. `self.stop()` works
   inside one; waiting for the same view inside one would never end.
+- **Views, layout views and modals** hold a state struct: `View::new(state)`, `LayoutView::new(state)`,
+  `Modal::new(state)`. `#[ui::view]` serves the first two, `#[ui::modal]` the last. Items that Python declares as class
+  attributes are fields with `#[item(...)]` and `#[derive(ui::Items)]`. A struct without fields to show needs no derive.
+- **Items cannot be subclassed.** `Button::new().callback(|interaction| async move { .. })` replaces a button subclass,
+  and `parent = field` on a decorated method replaces methods inside an `ActionRow` or `Container` subclass.
+- `Modal` has no default title, so sending one without a title is discord.py's `ValueError`.
+- **Setters:** `button.label("x")` is the constructor argument, `get_label()` and `set_label("x")` are the property.
+  `TextInput::from_item(&item)` turns an `Item` back into its type, `View::<State>::downcast(&view)` a view.
+- **Dynamic items:** a struct that implements `DynamicItem`; the pattern is `TEMPLATE` in `regex` syntax, which has no
+  look-around. Removing one view leaves patterns that are still in use alone; discord.py drops them.
+- An unset `min_values`/`max_values` of a `FileUpload` or `CheckboxGroup` is left out, where discord.py sends `null`,
+  and IDs in `default_values` are strings, as Discord documents them.
 
 ## Prefix commands
 

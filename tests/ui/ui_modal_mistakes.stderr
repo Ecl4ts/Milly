@@ -1,0 +1,11 @@
+error: `modal` has no argument `titel`; expected one of `title`, `timeout`, `custom_id`
+  --> tests/ui/ui_modal_mistakes.rs:10:13
+   |
+10 | #[ui::modal(titel = "Feedback")]
+   |             ^^^^^
+
+error: `Items` can only be derived for structs with named fields
+  --> tests/ui/ui_modal_mistakes.rs:16:6
+   |
+16 | enum NotAStruct {
+   |      ^^^^^^^^^^
