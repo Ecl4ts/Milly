@@ -8,9 +8,9 @@ use std::ops::Deref;
 
 use super::context::Context;
 use super::converter::{Converter, Given, ParameterType, native, native_option, run_converters};
-use crate::app_commands::Transformer;
 use super::errors::{BadArgument, CheckFailure};
 use crate::abc::{self, Messageable as _, Snowflake as _};
+use crate::app_commands::{OptionValue, Transformer};
 use crate::errors::{Error, Result};
 use crate::message::{MentionKind, PartialMessage, channel_name, find_mentions};
 use crate::utils::DateTime;
@@ -92,6 +92,17 @@ impl Converter for Object {
 /// Takes an ID, a mention, `name#discriminator`, a username, a global name or a nickname.
 ///
 /// Members that are not in the cache are requested from Discord.
+/// Someone who came along with the message or the slash command, for when the cache does not know them.
+fn mentioned(ctx: &Context, id: u64) -> Option<crate::MemberOrUser> {
+    let namespace = ctx.interaction.as_ref().map(|interaction| interaction.namespace());
+    let options =
+        namespace.iter().flat_map(|namespace| namespace.iter()).filter_map(|(_, value)| match value {
+            OptionValue::User(user) => Some(user),
+            _ => None,
+        });
+    ctx.message.mentions().iter().chain(options).find(|user| user.id == id).cloned()
+}
+
 impl Converter for Member {
     native!();
 
@@ -99,9 +110,8 @@ impl Converter for Member {
         let id = id_or_mention(argument, &[MentionKind::User]);
         let cached = match id {
             None => in_guilds(ctx, |guild| guild.get_member_named(argument)),
-            Some(id) => in_guilds(ctx, |guild| guild.get_member(id)).or_else(|| {
-                ctx.message.mentions().iter().filter_map(|m| m.as_member()).find(|m| m.id == id).cloned()
-            }),
+            Some(id) => in_guilds(ctx, |guild| guild.get_member(id))
+                .or_else(|| mentioned(ctx, id)?.as_member().cloned()),
         };
         let member = match (cached, &ctx.guild, id) {
             (Some(member), ..) => Some(member),
@@ -155,8 +165,7 @@ impl Converter for User {
     async fn convert(ctx: &Context, argument: &str) -> Result<Self> {
         let not_found = || BadArgument::UserNotFound { argument: argument.to_owned() }.into();
         if let Some(id) = id_or_mention(argument, &[MentionKind::User]) {
-            let mentioned = || ctx.message.mentions().iter().find(|user| user.id == id).map(|m| m.to_user());
-            if let Some(user) = ctx.bot.get_user(id).or_else(mentioned) {
+            if let Some(user) = ctx.bot.get_user(id).or_else(|| Some(mentioned(ctx, id)?.to_user())) {
                 return Ok(user);
             }
             return ctx.bot.fetch_user(id).await.map_err(|error| match error.http() {

@@ -11,11 +11,11 @@ use super::core::{Arguments, Command, GroupMixin as _, IntoArguments};
 use super::help::HelpEntity;
 use super::parameters::Parameter;
 use super::view::StringView;
-use crate::app_commands::{AnyCommand, OptionValue};
-use crate::events::FromClient as _;
 use crate::abc::{GuildChannel as _, MessageTarget, Messageable, SendMessage, Snowflake as _, Target};
+use crate::app_commands::{AnyCommand, OptionValue};
 use crate::channel::MessageableChannel;
 use crate::errors::{Error, Result};
+use crate::events::FromClient as _;
 use crate::internal::{BoxFuture, Mutex};
 use crate::member::MemberOrUser;
 use crate::message::MessageData;
@@ -79,8 +79,9 @@ impl Context {
     /// Fails with a `ValueError` if the interaction does not come from a command, and with a `TypeError`
     /// if its client is not a [`Bot`].
     pub async fn from_interaction(interaction: &Interaction) -> Result<Self> {
-        let bot = Bot::from_client(&interaction.client())
-            .map_err(|_| Error::type_("Interaction client is not derived from commands.Bot or commands.AutoShardedBot"))?;
+        let bot = Bot::from_client(&interaction.client()).map_err(|_| {
+            Error::type_("Interaction client is not derived from commands.Bot or commands.AutoShardedBot")
+        })?;
         let command =
             interaction.command().ok_or_else(|| Error::value("interaction does not have command data"))?;
         let slash = !matches!(command, AnyCommand::ContextMenu(_));
@@ -101,10 +102,11 @@ impl Context {
     /// Slash commands have no message, but the code of commands expects one.
     fn synthetic_message(interaction: &Interaction, slash: bool) -> Result<Message> {
         let state = interaction.state();
-        let channel_id = interaction.channel_id().ok_or_else(|| {
-            Error::msg("interaction channel ID is null, this is probably a Discord bug")
-        })?;
-        let channel = interaction.channel.clone().and_then(|channel| MessageableChannel::try_from(channel).ok());
+        let channel_id = interaction
+            .channel_id()
+            .ok_or_else(|| Error::msg("interaction channel ID is null, this is probably a Discord bug"))?;
+        let channel =
+            interaction.channel.clone().and_then(|channel| MessageableChannel::try_from(channel).ok());
         let channel = channel.unwrap_or_else(|| state.messageable(channel_id, interaction.guild_id));
         let user = interaction.user.to_user();
         let kind = if slash { MessageType::ChatInputCommand } else { MessageType::ContextMenuCommand };

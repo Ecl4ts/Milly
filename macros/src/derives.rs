@@ -132,7 +132,9 @@ fn union_transformer(input: &DeriveInput, may_fail: bool) -> Result<TokenStream>
         };
         let probe = quote!(::discord::__private::Probe::<#ty>(::core::marker::PhantomData));
         if !may_fail {
-            options.extend(quote_spanned!(ty.span()=> let _ = <#ty as ::discord::app_commands::SlashParameter>::info;));
+            options.extend(
+                quote_spanned!(ty.span()=> let _ = <#ty as ::discord::app_commands::SlashParameter>::info;),
+            );
         }
         options.extend(quote!(__options.push(#probe.option());));
         attempts.extend(quote! {
@@ -182,7 +184,11 @@ fn union_transformer(input: &DeriveInput, may_fail: bool) -> Result<TokenStream>
 }
 
 /// A `Transformer` for an enum whose variants are choices with these names and values.
-fn choices_transformer(name: &syn::Ident, choices: &[(&syn::Ident, String, TokenStream)], has_bool: bool) -> TokenStream {
+fn choices_transformer(
+    name: &syn::Ident,
+    choices: &[(&syn::Ident, String, TokenStream)],
+    has_bool: bool,
+) -> TokenStream {
     let idents = choices.iter().map(|choice| choice.0);
     let names = choices.iter().map(|choice| &choice.1);
     let values = choices.iter().map(|choice| &choice.2);

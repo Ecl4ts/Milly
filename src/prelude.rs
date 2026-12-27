@@ -17,7 +17,8 @@ pub mod bot {
     pub use discordpy_rs_macros::{
         bot_after_invoke as after_invoke, bot_before_invoke as before_invoke, bot_check as check,
         bot_check_once as check_once, bot_command as command, bot_error as error, bot_event as event,
-        bot_group as group, bot_listen as listen,
+        bot_group as group, bot_hybrid_command as hybrid_command, bot_hybrid_group as hybrid_group,
+        bot_listen as listen,
     };
 
     /// The attributes of discord.py's `@bot.tree.…` decorators.

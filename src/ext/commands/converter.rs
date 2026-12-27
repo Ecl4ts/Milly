@@ -69,6 +69,7 @@ pub trait Converter: Sized + Send + Sync + 'static {
 /// What the user entered for a parameter of a hybrid command that was used as a slash command.
 #[doc(hidden)]
 #[derive(Clone, Debug)]
+#[allow(clippy::large_enum_variant, reason = "there is one at a time for each running command")]
 pub enum Given {
     Value(OptionValue),
     Flags(BTreeMap<String, Vec<String>>),
@@ -165,7 +166,10 @@ impl ParameterType {
     /// How a parameter or flag of this type looks as the option of a slash command.
     pub(crate) fn option_info(&self) -> crate::Result<ParameterInfo> {
         if self.variadic || self.name == "tuple" || self.name == "HashMap" {
-            return Err(Error::type_(format!("unsupported parameter type in a hybrid command: {}", self.name)));
+            return Err(Error::type_(format!(
+                "unsupported parameter type in a hybrid command: {}",
+                self.name
+            )));
         }
         if self.greedy && self.attachment {
             return Err(Error::type_("discord.Attachment with Greedy is not supported in hybrid commands"));
@@ -380,7 +384,7 @@ impl<T: Converter> CommandParameter for Greedy<T> {
     async fn transform(ctx: &Context, param: &Parameter) -> Result<Self, CommandError> {
         let mut values = Vec::new();
         if let Some(Given::Value(value)) = ctx.take_given() {
-            let mut view = StringView::new(&value.to_string());
+            let mut view = StringView::new(value.to_string());
             while let Some(argument) = super::flags::next_word(&mut view)? {
                 ctx.set_current_argument(Some(argument.clone()));
                 values.push(run_converters(ctx, &argument).await?);

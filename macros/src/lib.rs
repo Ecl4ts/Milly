@@ -77,6 +77,43 @@ pub fn commands_group(args: TokenStream, item: TokenStream) -> TokenStream {
     expand(args, item, "group", "None", command::group)
 }
 
+/// Turns a function into a command of every `commands::Bot` that can be called with a prefix and as a slash
+/// command, like `@bot.hybrid_command()`.
+///
+/// The arguments are those of `#[bot::command]`, plus `with_app_command = false` to leave out the slash
+/// command. The name and the description can be a `locale_str`. `#[describe]`, `#[rename]`, `#[choices]`
+/// and `#[autocomplete]` on parameters, and the attributes of `app_commands` below this one, are about the
+/// slash command.
+#[proc_macro_attribute]
+pub fn bot_hybrid_command(args: TokenStream, item: TokenStream) -> TokenStream {
+    expand(args, item, "hybrid_command", "Bot", command::hybrid_command)
+}
+
+/// Turns a function into a hybrid command that is added with `bot.add_command`, like
+/// `@commands.hybrid_command()`.
+#[proc_macro_attribute]
+pub fn commands_hybrid_command(args: TokenStream, item: TokenStream) -> TokenStream {
+    expand(args, item, "hybrid_command", "None", command::hybrid_command)
+}
+
+/// Turns a function into a group of hybrid commands of every `commands::Bot`, like
+/// `@bot.hybrid_group()`.
+///
+/// Discord cannot run a group of slash commands itself. With `fallback = "name"` the group also gets a
+/// slash command of that name, which runs this function. `guild_ids = [..]` limits the slash commands to
+/// some guilds.
+#[proc_macro_attribute]
+pub fn bot_hybrid_group(args: TokenStream, item: TokenStream) -> TokenStream {
+    expand(args, item, "hybrid_group", "Bot", command::hybrid_group)
+}
+
+/// Turns a function into a group of hybrid commands that is added with `bot.add_command`, like
+/// `@commands.hybrid_group()`.
+#[proc_macro_attribute]
+pub fn commands_hybrid_group(args: TokenStream, item: TokenStream) -> TokenStream {
+    expand(args, item, "hybrid_group", "None", command::hybrid_group)
+}
+
 /// Adds a check for every command of the bot, like `@bot.check`. The function takes the context and
 /// returns whether the command may run.
 #[proc_macro_attribute]

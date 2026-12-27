@@ -195,7 +195,7 @@ fn method(
         finish_attrs(&mut args, &attribute, &["name", "parent"])?;
         let (receiver, item) = without_receiver(method, "a command")?;
         let mut function = prepare(item, "a command")?;
-        let build = command::build(&mut function, &args, attribute == "group", defaults, callee)?;
+        let build = command::build(&mut function, &args, &attribute, defaults, callee)?;
         write(method, &receiver, &function);
         if let Some(parent) = args.get("parent") {
             parts.children.push((sibling(parent, commands)?, variable(&ident)));

@@ -155,14 +155,16 @@ pub use widget::*;
 #[doc(hidden)]
 pub mod __private {
     pub use crate::app_commands::commands::{ParameterData, shorten};
-    pub use crate::ext::commands::cog::CogDefinition;
-    pub use crate::ext::commands::converter::CommandParameter;
     pub use crate::app_commands::transformers::{
         NotSlash, Probe, UnionOptions, check_choices, choice_index, choices_type, mismatch, union_option,
     };
+    pub use crate::ext::commands::cog::CogDefinition;
+    pub use crate::ext::commands::converter::CommandParameter;
     pub use crate::ext::commands::converter::{Given, bad_literal, bad_union, native_option};
     pub use crate::ext::commands::core::Arguments;
-    pub use crate::ext::commands::flags::{Flag, FlagOptions, convert_flags, default_flags, flag_value, flags_option};
+    pub use crate::ext::commands::flags::{
+        Flag, FlagOptions, convert_flags, default_flags, flag_value, flags_option,
+    };
     pub use crate::registry::*;
     pub use crate::ui::{FromItem, ItemDef, ViewCore, ViewState};
     pub use inventory;

@@ -541,7 +541,10 @@ pub fn check_choices<T: Transformer>(has_bool: bool) -> Result<()> {
     let choices = T::choices();
     let kind = |choice: &Choice| std::mem::discriminant(&choice.value);
     if choices.iter().any(|choice| kind(choice) != kind(&choices[0])) {
-        return Err(Error::type_(format!("the values of {} must all have the same type", display_name::<T>())));
+        return Err(Error::type_(format!(
+            "the values of {} must all have the same type",
+            display_name::<T>()
+        )));
     }
     Ok(())
 }

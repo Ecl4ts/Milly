@@ -11,7 +11,7 @@ use syn::{
 
 use crate::args::Args;
 use crate::cog::{read, sibling, variable, without_receiver, write};
-use crate::command::{Callee, attr_expr, attribute_args, last_name, ordered, permissions};
+use crate::command::{Callee, attr_expr, attribute_args, is_hybrid, last_name, ordered, permissions};
 use crate::derives::default_value;
 use crate::func::{Function, Param, add_result, doc_comment, prepare, register, type_name};
 
@@ -105,9 +105,10 @@ pub fn modifier(name: &str, args: TokenStream, item: &TokenStream) -> Result<Tok
     crate::command::move_modifier(
         parse_quote!(#[app_commands::#name(#args)]),
         item,
-        is_command,
+        |attr| is_command(attr) || is_hybrid(attr),
         is_modifier,
-        "a command, so it goes below `#[bot::tree::command]` or `#[app_commands::command]`",
+        "a slash command, so it goes below `#[bot::tree::command]`, `#[app_commands::command]` or \
+         `#[bot::hybrid_command]`",
     )
 }
 
@@ -259,8 +260,19 @@ fn spread(modifiers: &mut Vec<Attribute>, params: &mut [Param]) -> Result<()> {
 
 fn parameter(param: &Param, callee: Callee<'_>) -> Result<TokenStream> {
     let (name, ty) = (&param.name, &param.ty);
-    let mut out = quote_spanned!(ty.span()=> ::discord::__private::ParameterData::new::<#ty>(#name)?);
-    for attr in &param.attrs {
+    let new = quote_spanned!(ty.span()=> ::discord::__private::ParameterData::new::<#ty>(#name)?);
+    describe(new, param, &param.attrs, callee)
+}
+
+/// Adds what the attributes of a parameter say to its `ParameterData`.
+fn describe<'a>(
+    mut out: TokenStream,
+    param: &Param,
+    attrs: impl IntoIterator<Item = &'a Attribute>,
+    callee: Callee<'_>,
+) -> Result<TokenStream> {
+    let ty = &param.ty;
+    for attr in attrs {
         let ident = last_name(attr);
         let value = attr_expr(attr)?;
         out.extend(match ident.as_str() {
@@ -304,6 +316,96 @@ fn parameter(param: &Param, callee: Callee<'_>) -> Result<TokenStream> {
         });
     }
     Ok(out)
+}
+
+/// The arguments of `hybrid_command` and `hybrid_group` that are about the slash command.
+pub const HYBRID: &[&str] = &["description", "with_app_command", "fallback", "guild_ids"];
+
+/// The slash side of a hybrid command: the code before and after the one that makes the command.
+#[derive(Default)]
+pub struct Hybrid {
+    pub before: TokenStream,
+    pub after: TokenStream,
+}
+
+/// `modifiers` are those of the prefix command, two of which also count for the slash command.
+pub fn hybrid(
+    function: &mut Function,
+    args: &Args,
+    modifiers: &[Attribute],
+    callee: Callee<'_>,
+) -> Result<Hybrid> {
+    let is_bare =
+        |attr: &Attribute| attr.path().get_ident().is_some_and(|name| PARAMETERS.iter().any(|p| name == p));
+    let mut app: Vec<_> =
+        function.item.attrs.extract_if(.., |attr| is_modifier(attr) || is_bare(attr)).collect();
+    spread(&mut app, &mut function.params)?;
+
+    let mut params = Vec::new();
+    for (index, param) in function.params[1..].iter().enumerate() {
+        let attrs = param.attrs.iter().filter(|attr| PARAMETERS.contains(&last_name(attr).as_str()));
+        let new =
+            quote_spanned!(param.ty.span()=> ::discord::__private::ParameterData::hybrid(&__all[#index])?);
+        params.push(describe(new, param, attrs, callee)?);
+    }
+    let ident = &function.ident;
+    let name = name(args, LitStr::new(ident.to_string().trim_start_matches("r#"), ident.span()));
+    let text = |name| match args.get(name) {
+        Some(text) => quote_spanned!(text.span()=> ::core::option::Option::Some(
+            ::discord::app_commands::locale_str::from(#text)
+        )),
+        None => quote!(::core::option::Option::None),
+    };
+    let (description, fallback) = (text("description"), text("fallback"));
+    let with_app_command = args.get("with_app_command").cloned().unwrap_or_else(|| parse_quote!(true));
+    let capture = callee.capture();
+    let before = quote!(
+        let __name = ::discord::app_commands::locale_str::from(#name);
+        let __description: ::core::option::Option<::discord::app_commands::locale_str> = #description;
+        let __params = {
+            #capture
+            move |__all: &[::discord::ext::commands::Parameter]| -> ::discord::Result<
+                ::std::vec::Vec<::discord::__private::ParameterData>
+            > { ::core::result::Result::Ok(::std::vec![#(#params),*]) }
+        };
+    );
+
+    let mut group = Vec::new();
+    let mut command = Vec::new();
+    for attr in &app {
+        let name = last_name(attr);
+        if !CHECKS.contains(&name.as_str()) {
+            group.push(modify(attr, Kind::Group)?);
+        }
+        // The group has the guilds of its fallback.
+        if name != "guilds" || args.get("fallback").is_none() {
+            command.push(modify(attr, Kind::Command)?);
+        }
+    }
+    for attr in modifiers {
+        let set = match last_name(attr).as_str() {
+            "guild_only" => quote!(__command.set_guild_only(true);),
+            "is_nsfw" => quote!(__command.set_nsfw(true);),
+            _ => continue,
+        };
+        group.push(set.clone());
+        command.push(set);
+    }
+    if let Some(ids) = args.get("guild_ids") {
+        group.push(quote_spanned!(ids.span()=> __command.set_guild_ids(
+            ::core::option::Option::Some(::core::convert::Into::into(#ids))
+        );));
+    }
+    let after = quote!(
+        if let ::core::option::Option::Some(__text) = &__description {
+            __command.set_description(::std::string::String::clone(&__text.message));
+        }
+        let (__app, __app_group) =
+            __command.__hybrid(__name, __description, #fallback, #with_app_command, __params)?;
+        if let ::core::option::Option::Some(__command) = &__app { #(#command)* }
+        if let ::core::option::Option::Some(__command) = &__app_group { #(#group)* }
+    );
+    Ok(Hybrid { before, after })
 }
 
 fn check_interaction(function: &Function, what: &str) -> Result<()> {

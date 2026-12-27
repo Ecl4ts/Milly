@@ -2,9 +2,9 @@
 
 use std::sync::Arc;
 
+use super::Context;
 use super::core::WeakCommand;
 use super::errors::CommandError;
-use super::Context;
 use crate::abc::Snowflake;
 use crate::app_commands::{self, AppCommandError, OptionValue};
 use crate::errors::{Error, Result};
@@ -25,7 +25,8 @@ pub(crate) async fn invoke(
     interaction: &Interaction,
 ) -> Result<(), AppCommandError> {
     let failed = |error| AppCommandError::from_invoke(&app_command.into(), error);
-    let command = command.upgrade().ok_or_else(|| failed(Error::msg("the hybrid command no longer exists")))?;
+    let command =
+        command.upgrade().ok_or_else(|| failed(Error::msg("the hybrid command no longer exists")))?;
     let ctx = Context::from_interaction(interaction).await.map_err(failed)?;
     let state = &ctx.bot.state;
     state.dispatch::<events::Command>(ctx.clone());
@@ -52,9 +53,6 @@ pub(crate) async fn invoke(
 }
 
 /// The value of an option as the text of a flag, which the converter of the flag reads again.
-///
-/// shortcut: a member or channel that is not cached is looked up once more, pass the value itself
-/// if that ever costs too much.
 pub(crate) fn flag_texts(value: &OptionValue) -> Result<Vec<String>> {
     let text = match value {
         OptionValue::User(user) => user.id().to_string(),

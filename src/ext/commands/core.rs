@@ -8,9 +8,9 @@ use std::sync::{Arc, OnceLock, Weak};
 
 use super::checks::{Check, IntoCheck};
 use super::cog::{AnyCog, WeakCog};
+use super::converter::Given;
 use super::cooldowns::{ConcurrencySlot, CooldownMapping, MaxConcurrency};
 use super::parameters::{AnyArg, Parameter, ParameterKind};
-use super::converter::Given;
 use super::{CheckFailure, CommandError, CommandRegistrationError, Context};
 use crate::app_commands::commands::ParameterData;
 use crate::app_commands::{self, AnyCommand, AppCommandError};
@@ -308,7 +308,7 @@ impl Command {
     #[doc(hidden)]
     pub fn __hybrid(
         &self,
-        name: Option<app_commands::locale_str>,
+        name: app_commands::locale_str,
         description: Option<app_commands::locale_str>,
         fallback: Option<app_commands::locale_str>,
         with_app_command: bool,
@@ -318,7 +318,6 @@ impl Command {
             self.set_app_side(AppSide { command: None, fallback: None })?;
             return Ok((None, None));
         }
-        let name = name.unwrap_or_else(|| self.name().into());
         let given = |text: String| (!text.is_empty()).then(|| text.into());
         let description = description
             .or_else(|| given(self.description()))
@@ -377,7 +376,11 @@ impl Command {
     ///
     /// The command has no slash command, or no such parameter, or the parameter cannot have
     /// suggestions.
-    pub fn autocomplete<M>(&self, name: &str, callback: impl app_commands::commands::IntoAutocomplete<M>) -> Result<()> {
+    pub fn autocomplete<M>(
+        &self,
+        name: &str,
+        callback: impl app_commands::commands::IntoAutocomplete<M>,
+    ) -> Result<()> {
         match (self.invoked_app_command(), self.as_group()) {
             (Some(command), _) => command.autocomplete(name, callback),
             (None, Some(_)) if self.is_hybrid() => Ok(()),
@@ -632,7 +635,9 @@ impl Command {
                     // This is how an `Option` learns that there is nothing.
                     (None, None) if type_.optional => Given::Flags(BTreeMap::new()),
                     (None, None) => {
-                        return Err(AppCommandError::CommandSignatureMismatch { command: command.into() }.into());
+                        return Err(
+                            AppCommandError::CommandSignatureMismatch { command: command.into() }.into()
+                        );
                     }
                 },
             };
@@ -1068,7 +1073,8 @@ pub trait GroupMixin {
             let text = format!("'{name}' is too nested, groups can only be nested at most one level");
             return Err(Error::value(text));
         }
-        if let (Some(AnyCommand::Group(group)), Some(command)) = (parent.app_command(), command.app_command()) {
+        if let (Some(AnyCommand::Group(group)), Some(command)) = (parent.app_command(), command.app_command())
+        {
             group.add_command(command)?;
         }
         Ok(())

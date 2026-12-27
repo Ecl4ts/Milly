@@ -393,7 +393,11 @@ impl SendMessage {
     }
 
     /// Answers an interaction: with a response the first time, and with a follow-up after that.
-    async fn respond(interaction: &crate::Interaction, mut params: MessageParams, ephemeral: bool) -> Result<Message> {
+    async fn respond(
+        interaction: &crate::Interaction,
+        mut params: MessageParams,
+        ephemeral: bool,
+    ) -> Result<Message> {
         let delete_after = params.delete_after.take();
         (params.reference, params.mention_author, params.nonce) = Default::default();
         params.stickers = Default::default();

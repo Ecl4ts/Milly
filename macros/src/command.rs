@@ -5,13 +5,13 @@ use quote::{ToTokens, format_ident, quote, quote_spanned};
 use syn::spanned::Spanned;
 use syn::{Attribute, Error, Expr, ExprLit, Ident, ItemFn, Lit, LitStr, Meta, Path, Result, parse_quote};
 
-use crate::app::is_app;
+use crate::app::{self, is_app};
 use crate::args::{Args, lit_str};
 use crate::events;
 use crate::func::{Function, Param, parse_item, prepare, register, type_name};
 
 /// The attributes that make a command.
-const COMMANDS: &[&str] = &["command", "group"];
+const COMMANDS: &[&str] = &["command", "group", "hybrid_command", "hybrid_group"];
 
 /// The attributes that add something to the command below which they are.
 const MODIFIERS: &[&str] = &[
@@ -52,6 +52,10 @@ pub fn is_command(attr: &Attribute) -> bool {
 
 pub fn is_modifier(attr: &Attribute) -> bool {
     !is_app(attr) && MODIFIERS.contains(&last_name(attr).as_str())
+}
+
+pub fn is_hybrid(attr: &Attribute) -> bool {
+    is_command(attr) && last_name(attr).starts_with("hybrid")
 }
 
 /// Takes the attributes that belong to the command off the function.
@@ -128,7 +132,7 @@ fn is_context_default(expr: &Expr) -> bool {
 }
 
 /// `Parameter::new::<T>("name")` with everything its attributes say.
-fn parameter(param: &Param, is_last: bool) -> Result<TokenStream> {
+fn parameter(param: &Param, is_last: bool, is_hybrid: bool) -> Result<TokenStream> {
     let Param { name, ty, attrs, .. } = param;
     let mut out = quote_spanned!(ty.span()=> ::discord::ext::commands::Parameter::new::<#ty>(#name));
     for attr in attrs {
@@ -153,8 +157,16 @@ fn parameter(param: &Param, is_last: bool) -> Result<TokenStream> {
                 let value = crate::derives::default_value(&expr, ty);
                 out.extend(quote!(.default::<#ty>(#value, #shown)));
             }
+            // These are about the slash command.
+            "choices" | "autocomplete" if is_hybrid => {}
             "describe" | "rename" | "displayed_default" => {
-                let text = lit_str(&attr_expr(attr)?, &ident)?;
+                let text = match attr_expr(attr)? {
+                    // It can be a `locale_str`.
+                    text if is_hybrid && ident != "displayed_default" => {
+                        quote_spanned!(text.span()=> &::discord::app_commands::locale_str::from(#text).message)
+                    }
+                    text => lit_str(&text, &ident)?.into_token_stream(),
+                };
                 out.extend(match ident.as_str() {
                     "describe" => quote!(.description(#text)),
                     "rename" => quote!(.displayed_name_as(#text)),
@@ -381,12 +393,16 @@ fn set(name: &Ident, value: &Expr) -> Result<TokenStream> {
 
 /// The arguments that `command` or `group` can have, without its name and parent.
 pub fn finish_attrs(args: &mut Args, attribute: &str, extra: &[&str]) -> Result<()> {
-    let is_group = attribute == "group";
     let mut allowed = [extra, VALUES, FLAGS].concat();
     args.name_flags(FLAGS);
-    if is_group {
+    allowed.extend(match attribute {
+        "group" => GROUP_FLAGS,
+        "hybrid_command" => &["with_app_command"][..],
+        "hybrid_group" => &["with_app_command", "case_insensitive", "fallback", "guild_ids"],
+        _ => &[],
+    });
+    if attribute.ends_with("group") {
         args.name_flags(GROUP_FLAGS);
-        allowed.extend(GROUP_FLAGS);
     }
     args.finish(&allowed, attribute)
 }
@@ -396,16 +412,22 @@ pub fn finish_attrs(args: &mut Args, attribute: &str, extra: &[&str]) -> Result<
 pub fn build(
     function: &mut Function,
     args: &Args,
-    is_group: bool,
+    attribute: &str,
     defaults: Option<&Args>,
     callee: Callee<'_>,
 ) -> Result<TokenStream> {
     check_context(function, "a command")?;
     let modifiers = take_modifiers(&mut function.item.attrs);
+    let is_hybrid = attribute.starts_with("hybrid");
+    let hybrid =
+        if is_hybrid { app::hybrid(function, args, &modifiers, callee)? } else { Default::default() };
+    let app::Hybrid { before, after } = hybrid;
     let ident = &function.ident;
-    let name = args
-        .string_or_positional("name")?
-        .unwrap_or_else(|| LitStr::new(ident.to_string().trim_start_matches("r#"), ident.span()));
+    let default_name = || LitStr::new(ident.to_string().trim_start_matches("r#"), ident.span());
+    let name = match is_hybrid {
+        true => quote!(&__name.message),
+        false => args.string_or_positional("name")?.unwrap_or_else(default_name).into_token_stream(),
+    };
     if let Some(extra) = args.positional.get(1) {
         return Err(Error::new(extra.span(), "only the name can be given without saying what it is"));
     }
@@ -415,15 +437,19 @@ pub fn build(
     };
 
     let mut body = TokenStream::new();
-    if is_group {
+    if attribute.ends_with("group") {
         let flag = |name: &str| args.get(name).cloned().unwrap_or_else(|| parse_quote!(false));
-        let (without_command, insensitive) = (flag("invoke_without_command"), flag("case_insensitive"));
+        let (mut without_command, insensitive) = (flag("invoke_without_command"), flag("case_insensitive"));
+        if is_hybrid {
+            without_command = parse_quote!(true);
+        }
         body.extend(quote!(__command.__group(#without_command, #insensitive);));
     }
     let given = args
         .named
         .iter()
-        .filter(|(name, _)| !["name", "parent"].iter().chain(GROUP_FLAGS).any(|other| name == other));
+        .filter(|(name, _)| !["name", "parent"].iter().chain(GROUP_FLAGS).any(|other| name == other))
+        .filter(|(name, _)| !(is_hybrid && app::HYBRID.iter().any(|other| name == other)));
     for (name, value) in defaults.iter().flat_map(|args| &args.named).chain(given) {
         body.extend(set(name, value)?);
     }
@@ -434,7 +460,7 @@ pub fn build(
     let params = &function.params[1..];
     let mut described = Vec::new();
     for (index, param) in params.iter().enumerate() {
-        described.push(parameter(param, index + 1 == params.len())?);
+        described.push(parameter(param, index + 1 == params.len(), is_hybrid)?);
     }
     let values: Vec<_> = (0..params.len()).map(|i| format_ident!("__value{i}")).collect();
     let types = params.iter().map(|param| &param.ty);
@@ -449,6 +475,7 @@ pub fn build(
         Callee::Method(_) => quote!(::core::option::Option::None),
     };
     Ok(quote!({
+        #before
         let __command = ::discord::ext::commands::Command::__new(
             #name,
             #type_id,
@@ -464,6 +491,7 @@ pub fn build(
             #help,
         );
         #body
+        #after
         ::core::result::Result::<_, ::discord::Error>::Ok(__command)
     }))
 }
@@ -473,7 +501,7 @@ fn define(args: TokenStream, item: ItemFn, target: &str, attribute: &str) -> Res
     finish_attrs(&mut args, attribute, &["name", "parent"])?;
     let mut function = prepare(item, "a command")?;
     let ident = function.ident.clone();
-    let build = build(&mut function, &args, attribute == "group", None, Callee::Function(&ident))?;
+    let build = build(&mut function, &args, attribute, None, Callee::Function(&ident))?;
     let parent = match args.get("parent") {
         Some(parent) => {
             quote_spanned!(parent.span()=> ::core::option::Option::Some(|| ::discord::__private::type_id_of(&#parent)))
@@ -489,6 +517,14 @@ pub fn command(args: TokenStream, item: ItemFn, target: &str) -> Result<TokenStr
 
 pub fn group(args: TokenStream, item: ItemFn, target: &str) -> Result<TokenStream> {
     define(args, item, target, "group")
+}
+
+pub fn hybrid_command(args: TokenStream, item: ItemFn, target: &str) -> Result<TokenStream> {
+    define(args, item, target, "hybrid_command")
+}
+
+pub fn hybrid_group(args: TokenStream, item: ItemFn, target: &str) -> Result<TokenStream> {
+    define(args, item, target, "hybrid_group")
 }
 
 /// `#[bot::error(ping)]`: handles the errors of one command.
