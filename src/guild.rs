@@ -29,7 +29,8 @@ use crate::utils::{DateTime, snowflake_time, utcnow};
 #[non_exhaustive]
 pub struct GuildData {
     /// The guild's unique ID.
-    #[serde(deserialize_with = "internal::id")]
+    // Left out of the guild in a template, where `Guild::detached` fills it in.
+    #[serde(default, deserialize_with = "internal::bits")]
     pub id: u64,
     /// The name of the guild.
     #[serde(deserialize_with = "internal::nullable")]

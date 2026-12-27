@@ -343,3 +343,98 @@ async fn shop_and_soundboard_fetches() {
     let base: &BaseSoundboardSound = &sound;
     assert_eq!(base.id, 3);
 }
+
+#[tokio::test]
+async fn guild_attributes() {
+    let soon = discord::utils::utcnow() + Duration::from_secs(3600);
+    let mut json = data::guild();
+    let changes = json!({
+        "rules_channel_id": "4000", "public_updates_channel_id": "4000", "safety_alerts_channel_id": "4000",
+        "widget_channel_id": "4001", "system_channel_flags": 1, "premium_tier": 2, "large": true,
+        "premium_subscription_count": 7, "premium_progress_bar_enabled": true, "vanity_url_code": "mock",
+        "max_members": 500_000, "max_presences": 9, "max_video_channel_users": 25,
+        "max_stage_video_channel_users": 50, "mfa_level": 1, "nsfw_level": 3, "verification_level": 4,
+        "explicit_content_filter": 2, "default_message_notifications": 1, "preferred_locale": "de",
+        "incidents_data": { "invites_disabled_until": soon, "dms_disabled_until": soon,
+                            "dm_spam_detected_at": soon, "raid_detected_at": null },
+    });
+    json.as_object_mut().unwrap().extend(changes.as_object().unwrap().clone());
+    let (mut boost, mut own) = (data::role(5002, "boost", 2, 0), data::role(5003, "mockbot", 3, 0));
+    boost["tags"] = json!({ "premium_subscriber": null });
+    own["tags"] = json!({ "bot_id": data::BOT_ID.to_string() });
+    json["roles"].as_array_mut().unwrap().extend([boost, own]);
+    json["members"][1]["premium_since"] = json!("2024-01-01T00:00:00+00:00");
+    json["threads"] = json!([{ "id": "4030", "guild_id": "3000", "parent_id": "4000", "owner_id": "2000",
+        "name": "chat", "type": 11, "message_count": 0, "member_count": 1, "rate_limit_per_user": 0,
+        "thread_metadata": { "archived": false, "auto_archive_duration": 60, "locked": false,
+                             "archive_timestamp": "2024-01-01T00:00:00+00:00" } }]);
+    let world = common::world(vec![json]).await;
+    let guild: Guild = world.guild();
+    let general = Some(world.channel());
+    assert_eq!((guild.rules_channel(), guild.public_updates_channel()), (general.clone(), general.clone()));
+    assert_eq!((guild.safety_alerts_channel(), guild.widget_channel().unwrap().id()), (general, data::VOICE_ID));
+    assert!(!guild.system_channel_flags().join_notifications && guild.system_channel_flags().premium_subscriptions);
+    assert_eq!((guild.premium_tier, guild.premium_subscription_count, guild.bitrate_limit()), (2, 7, 256e3));
+    assert!(guild.premium_progress_bar_enabled && guild.large());
+    assert_eq!((guild.vanity_url_code.as_deref(), guild.afk_timeout), (Some("mock"), 300));
+    assert_eq!(guild.vanity_url().as_deref(), Some("https://discord.gg/mock"));
+    assert_eq!((guild.max_members, guild.max_presences), (Some(500_000), Some(9)));
+    assert_eq!((guild.max_video_channel_users, guild.max_stage_video_users), (Some(25), Some(50)));
+    assert_eq!((guild.mfa_level, guild.nsfw_level), (discord::MFALevel::Require2fa, discord::NSFWLevel::AgeRestricted));
+    assert_eq!(guild.verification_level, discord::VerificationLevel::Highest);
+    assert_eq!(guild.explicit_content_filter, discord::ContentFilter::AllMembers);
+    assert_eq!(guild.default_notifications, discord::NotificationLevel::OnlyMentions);
+    assert_eq!((guild.preferred_locale, guild.shard_id()), (discord::Locale::German, 0));
+    assert_eq!(guild.default_role().id, guild.id);
+    assert_eq!(guild.premium_subscriber_role().unwrap().name, "boost");
+    assert_eq!((guild.self_role().unwrap().id, guild.premium_subscribers()), (5003, vec![world.member()]));
+    assert!(guild.invites_paused() && guild.dms_paused() && guild.is_dm_spam_detected() && !guild.is_raid_detected());
+    assert!(guild.invites_paused_until().is_some() && guild.dms_paused_until() == guild.invites_paused_until());
+    assert!(guild.dm_spam_detected_at().is_some() && guild.raid_detected_at().is_none());
+    assert_eq!(guild.get_channel_or_thread(4030).unwrap().id(), 4030);
+    assert_eq!(guild.get_channel_or_thread(4000).unwrap().id(), 4000);
+
+    let mock = &world.mock;
+    mock.on("GET", "/guilds/{g}/vanity-url", |_| Reply::json(json!({ "code": "mock", "uses": 12 })));
+    mock.on("GET", "/invites/{i}", |_| {
+        Reply::json(json!({ "code": "mock", "type": 0, "guild": { "id": "3000", "name": "Mock Guild" },
+                            "channel": { "id": "4000", "name": "general", "type": 0 } }))
+    });
+    let vanity: discord::Invite = guild.vanity_invite().await.unwrap().unwrap();
+    assert_eq!((vanity.code.as_str(), vanity.uses), ("mock", Some(12)));
+}
+
+#[tokio::test]
+async fn other_guild_requests() {
+    let mut world = common::world(vec![busy_guild()]).await;
+    let guild: Guild = world.guild();
+    world.mock.on("POST", "/guilds/{g}/integrations", |_| Reply::empty());
+    world.mock.on("PATCH", "/guilds/{g}/widget", |_| Reply::json(json!({})));
+    world.mock.on("POST", "/guilds/{g}/channels", |_| Reply::json(data::channel(4100, "new", 4)));
+    world.mock.on("GET", "/guilds/{g}/threads/active", |_| Reply::json(json!({ "threads": [], "members": [] })));
+    guild.create_integration("twitch", 77u64).await.unwrap();
+    let sent = world.mock.requests_to("POST", "/guilds/{g}/integrations")[0].json();
+    assert_eq!(sent, json!({ "type": "twitch", "id": "77" }));
+    guild.edit_widget().enabled(true).channel(None).reason("why").await.unwrap();
+    let sent = world.mock.requests_to("PATCH", "/guilds/{g}/widget")[0].json();
+    assert_eq!(sent, json!({ "enabled": true, "channel_id": null }));
+    guild.create_category("new").await.unwrap();
+    assert_eq!(guild.create_category_channel("new").position(1).await.unwrap().id, 4100);
+    let sent = world.mock.requests_to("POST", "/guilds/{g}/channels");
+    assert_eq!((&sent[0].json()["type"], &sent[1].json()["position"]), (&json!(4), &json!(1)));
+    assert!(guild.active_threads().await.unwrap().is_empty());
+
+    // Both of these go over the gateway.
+    let voice = guild.voice_channels().remove(0);
+    guild.change_voice_state(&voice).self_mute(true).await.unwrap();
+    let sent = world.gateway.expect_op(4).await;
+    let expected = json!({ "guild_id": "3000", "channel_id": "4001", "self_mute": true, "self_deaf": false });
+    assert_eq!(sent["d"], expected);
+    let query = tokio::spawn(guild.query_members().query("al").limit(3).into_future());
+    let sent = world.gateway.expect_op(8).await;
+    assert_eq!((&sent["d"]["query"], &sent["d"]["limit"]), (&json!("al"), &json!(3)));
+    let chunk = json!({ "guild_id": "3000", "members": [data::member(8, "albert", &[])], "chunk_index": 0,
+                        "chunk_count": 1, "nonce": sent["d"]["nonce"] });
+    world.gateway.event("GUILD_MEMBERS_CHUNK", chunk).await;
+    assert_eq!(query.await.unwrap().unwrap()[0].name, "albert");
+}
