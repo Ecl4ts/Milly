@@ -508,9 +508,13 @@ async fn categories_create_channels_inside_them() {
     assert_eq!(voice.user_limit, 3);
     let _: StageChannel = category.create_stage_channel("c").await.unwrap();
     let _: ForumChannel = category.create_forum("d").await.unwrap();
-    let sent: Vec<_> = world.mock.requests_to("POST", "/guilds/{id}/channels").iter().map(|r| r.json()).collect();
+    let sent: Vec<_> =
+        world.mock.requests_to("POST", "/guilds/{id}/channels").iter().map(|r| r.json()).collect();
     for (body, (name, kind)) in sent.iter().zip([("a", 0), ("b", 2), ("c", 13), ("d", 15)]) {
-        assert_eq!((&body["name"], &body["type"], &body["parent_id"]), (&json!(name), &json!(kind), &json!("4010")));
+        assert_eq!(
+            (&body["name"], &body["type"], &body["parent_id"]),
+            (&json!(name), &json!(kind), &json!("4010"))
+        );
     }
 }
 
@@ -530,7 +534,8 @@ async fn editing_moving_and_cloning_channels() {
         Reply::json(channel)
     });
     assert_eq!(category.edit().name("things").nsfw(true).await.unwrap().unwrap().name, "things");
-    let edited: TextChannel = text.edit().topic("New").slowmode_delay(5).reason("why").await.unwrap().unwrap();
+    let edited: TextChannel =
+        text.edit().topic("New").slowmode_delay(5).reason("why").await.unwrap().unwrap();
     assert_eq!((edited.topic.as_deref(), edited.slowmode_delay), (Some("New"), 5));
     let tag = ForumTag::new("Bug").emoji("🐛").moderated(true);
     assert_eq!(
@@ -545,8 +550,10 @@ async fn editing_moving_and_cloning_channels() {
 
     world.mock.on("POST", "/channels/{id}/tags", |_| {
         let tag = |id: &str, name| json!({ "id": id, "name": name, "moderated": false });
-        Reply::json(json!({ "id": "4020", "type": 15, "name": "help", "position": 0, "permission_overwrites": [],
-                            "available_tags": [tag("1", "Open"), tag("3", "New")] }))
+        Reply::json(
+            json!({ "id": "4020", "type": 15, "name": "help", "position": 0, "permission_overwrites": [],
+                            "available_tags": [tag("1", "Open"), tag("3", "New")] }),
+        )
     });
     world.mock.on("PATCH", "/guilds/{id}/channels", |_| Reply::empty());
     category.move_().end(true).await.unwrap();
@@ -575,7 +582,9 @@ async fn channel_webhooks() {
     let world = common::world(vec![guild()]).await;
     let guild = world.guild();
     let hook = |name: &str| json!({ "id": "9", "type": 1, "token": "t", "name": name, "channel_id": "4000" });
-    world.mock.on("POST", "/channels/{id}/webhooks", move |r| Reply::json(hook(r.json()["name"].as_str().unwrap())));
+    world.mock.on("POST", "/channels/{id}/webhooks", move |r| {
+        Reply::json(hook(r.json()["name"].as_str().unwrap()))
+    });
     world.mock.on("GET", "/channels/{id}/webhooks", move |_| Reply::json(json!([hook("one")])));
     world.mock.on("POST", "/channels/{id}/followers", |_| {
         Reply::json(json!({ "channel_id": "4000", "webhook_id": "10" }))
@@ -584,7 +593,10 @@ async fn channel_webhooks() {
     let voice: VoiceChannel = guild.voice_channels().remove(0);
     let stage: StageChannel = guild.stage_channels().remove(0);
     let forum: ForumChannel = guild.forums().remove(0);
-    assert_eq!(text.create_webhook("a").avatar(*b"\x89PNG\r\n\x1a\nx").await.unwrap().name.as_deref(), Some("a"));
+    assert_eq!(
+        text.create_webhook("a").avatar(*b"\x89PNG\r\n\x1a\nx").await.unwrap().name.as_deref(),
+        Some("a")
+    );
     voice.create_webhook("b").await.unwrap();
     stage.create_webhook("c").await.unwrap();
     forum.create_webhook("d").reason("why").await.unwrap();
@@ -592,7 +604,9 @@ async fn channel_webhooks() {
     let paths: Vec<_> = sent.iter().map(|r| r.path.as_str()).collect();
     assert_eq!(paths, [4000, 4001, 4021, 4020].map(|id| format!("/channels/{id}/webhooks")));
     assert!(sent[0].json()["avatar"].as_str().unwrap().starts_with("data:image/png;base64,"));
-    for hooks in [text.webhooks().await, voice.webhooks().await, stage.webhooks().await, forum.webhooks().await] {
+    for hooks in
+        [text.webhooks().await, voice.webhooks().await, stage.webhooks().await, forum.webhooks().await]
+    {
         assert_eq!(hooks.unwrap()[0].name.as_deref(), Some("one"));
     }
     let error = text.follow(&text).await.unwrap_err();
@@ -612,7 +626,8 @@ async fn deleting_many_messages() {
         if request.query.contains("before") {
             return Reply::json(json!([]));
         }
-        let list: Vec<_> = (0..3).map(|n| data::message(recent - n, if n == 1 { "keep" } else { "spam" })).collect();
+        let list: Vec<_> =
+            (0..3).map(|n| data::message(recent - n, if n == 1 { "keep" } else { "spam" })).collect();
         Reply::json(json!(list))
     });
     let text: TextChannel = world.channel();
@@ -652,7 +667,10 @@ async fn stage_instances() {
     let created = stage.create_instance("Talk").send_start_notification(true).reason("why").await.unwrap();
     assert_eq!((created.id, created.topic.as_str()), (70, "Talk"));
     let sent = world.mock.requests_to("POST", "/stage-instances");
-    assert_eq!(sent[0].json(), json!({ "channel_id": "4021", "topic": "Talk", "send_start_notification": true }));
+    assert_eq!(
+        sent[0].json(),
+        json!({ "channel_id": "4021", "topic": "Talk", "send_start_notification": true })
+    );
     assert_eq!(stage.fetch_instance().await.unwrap().id, 70);
 }
 
@@ -677,8 +695,10 @@ async fn thread_and_private_channel_attributes() {
 
     world.mock.on("GET", CHANNEL, |request| {
         let kind = if request.path.ends_with("600") { 1 } else { 3 };
-        Reply::json(json!({ "id": request.path.rsplit('/').next(), "type": kind, "name": "Pals", "icon": null,
-                            "owner_id": "2000", "recipients": [data::user(data::USER_ID, "alice")] }))
+        Reply::json(
+            json!({ "id": request.path.rsplit('/').next(), "type": kind, "name": "Pals", "icon": null,
+                            "owner_id": "2000", "recipients": [data::user(data::USER_ID, "alice")] }),
+        )
     });
     let Channel::DM(dm) = world.bot.fetch_channel(600).await.unwrap() else { panic!("not a DM") };
     let dm: DMChannel = dm;
@@ -706,7 +726,8 @@ async fn voice_channel_effects() {
         json.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
         json
     };
-    let emoji = with(json!({ "emoji": { "id": null, "name": "🎉" }, "animation_type": 1, "animation_id": 7 }));
+    let emoji =
+        with(json!({ "emoji": { "id": null, "name": "🎉" }, "animation_type": 1, "animation_id": 7 }));
     let effect: VoiceChannelEffect =
         world.event::<events::VoiceChannelEffect>("VOICE_CHANNEL_EFFECT_SEND", emoji).await;
     assert!(!effect.is_sound());
@@ -734,5 +755,8 @@ async fn voice_channel_effects() {
     let sounds = world.bot.fetch_soundboard_default_sounds().await.unwrap();
     voice.send_sound(&sounds[0]).await.unwrap();
     let sent = world.mock.requests_to("POST", "/channels/{id}/send-soundboard-sound");
-    assert_eq!((sent[0].path.as_str(), sent[0].json()["sound_id"].clone()), ("/channels/4001/send-soundboard-sound", json!("1")));
+    assert_eq!(
+        (sent[0].path.as_str(), sent[0].json()["sound_id"].clone()),
+        ("/channels/4001/send-soundboard-sound", json!("1"))
+    );
 }

@@ -1,0 +1,359 @@
+[
+ {
+  "type": 0,
+  "content": "x",
+  "extra": {},
+  "expected": "x"
+ },
+ {
+  "type": 1,
+  "content": "x",
+  "extra": {},
+  "expected": "alice added bob to the thread."
+ },
+ {
+  "type": 2,
+  "content": "x",
+  "extra": {},
+  "expected": "alice removed bob from the thread."
+ },
+ {
+  "type": 4,
+  "content": "x",
+  "extra": {},
+  "expected": "alice changed the channel name: **x**"
+ },
+ {
+  "type": 5,
+  "content": "x",
+  "extra": {},
+  "expected": "alice changed the group icon."
+ },
+ {
+  "type": 6,
+  "content": "x",
+  "extra": {},
+  "expected": "alice pinned a message to this channel."
+ },
+ {
+  "type": 7,
+  "content": "x",
+  "extra": {},
+  "expected": "alice is here."
+ },
+ {
+  "type": 8,
+  "content": "x",
+  "extra": {},
+  "expected": "alice just boosted the server **x** times!"
+ },
+ {
+  "type": 9,
+  "content": "x",
+  "extra": {},
+  "expected": "alice just boosted the server **x** times! Mock Guild has achieved **Level 1!**"
+ },
+ {
+  "type": 10,
+  "content": "x",
+  "extra": {},
+  "expected": "alice just boosted the server **x** times! Mock Guild has achieved **Level 2!**"
+ },
+ {
+  "type": 11,
+  "content": "x",
+  "extra": {},
+  "expected": "alice just boosted the server **x** times! Mock Guild has achieved **Level 3!**"
+ },
+ {
+  "type": 12,
+  "content": "x",
+  "extra": {},
+  "expected": "alice has added x to this channel. Its most important updates will show up here."
+ },
+ {
+  "type": 14,
+  "content": "x",
+  "extra": {},
+  "expected": "This server has been removed from Server Discovery because it no longer passes all the requirements. Check Server Settings for more details."
+ },
+ {
+  "type": 15,
+  "content": "x",
+  "extra": {},
+  "expected": "This server is eligible for Server Discovery again and has been automatically relisted!"
+ },
+ {
+  "type": 16,
+  "content": "x",
+  "extra": {},
+  "expected": "This server has failed Discovery activity requirements for 1 week. If this server fails for 4 weeks in a row, it will be automatically removed from Discovery."
+ },
+ {
+  "type": 17,
+  "content": "x",
+  "extra": {},
+  "expected": "This server has failed Discovery activity requirements for 3 weeks in a row. If this server fails for 1 more week, it will be removed from Discovery."
+ },
+ {
+  "type": 18,
+  "content": "x",
+  "extra": {},
+  "expected": "alice started a thread: **x**. See all **threads**."
+ },
+ {
+  "type": 19,
+  "content": "x",
+  "extra": {},
+  "expected": "x"
+ },
+ {
+  "type": 20,
+  "content": "x",
+  "extra": {},
+  "expected": ""
+ },
+ {
+  "type": 21,
+  "content": "x",
+  "extra": {},
+  "expected": "Sorry, we couldn't load the first message in this thread"
+ },
+ {
+  "type": 22,
+  "content": "x",
+  "extra": {},
+  "expected": "Wondering who to invite?\nStart by inviting anyone who can help you build the server!"
+ },
+ {
+  "type": 23,
+  "content": "x",
+  "extra": {},
+  "expected": ""
+ },
+ {
+  "type": 24,
+  "content": "x",
+  "extra": {},
+  "expected": ""
+ },
+ {
+  "type": 25,
+  "content": "x",
+  "extra": {},
+  "expected": ""
+ },
+ {
+  "type": 26,
+  "content": "x",
+  "extra": {},
+  "expected": ""
+ },
+ {
+  "type": 27,
+  "content": "x",
+  "extra": {},
+  "expected": "alice started **x**."
+ },
+ {
+  "type": 28,
+  "content": "x",
+  "extra": {},
+  "expected": "alice ended **x**."
+ },
+ {
+  "type": 29,
+  "content": "x",
+  "extra": {},
+  "expected": "alice is now a speaker."
+ },
+ {
+  "type": 30,
+  "content": "x",
+  "extra": {},
+  "expected": "alice requested to speak."
+ },
+ {
+  "type": 31,
+  "content": "x",
+  "extra": {},
+  "expected": "alice changed Stage topic: **x**."
+ },
+ {
+  "type": 32,
+  "content": "x",
+  "extra": {},
+  "expected": ""
+ },
+ {
+  "type": 37,
+  "content": "x",
+  "extra": {},
+  "expected": "alice disabled security actions."
+ },
+ {
+  "type": 38,
+  "content": "x",
+  "extra": {},
+  "expected": "alice reported a raid in Mock Guild."
+ },
+ {
+  "type": 39,
+  "content": "x",
+  "extra": {},
+  "expected": "alice reported a false alarm in Mock Guild."
+ },
+ {
+  "type": 44,
+  "content": "x",
+  "extra": {},
+  "expected": ""
+ },
+ {
+  "type": 63,
+  "content": "x",
+  "extra": {},
+  "expected": "alice added a new emoji, x"
+ },
+ {
+  "type": 8,
+  "content": "",
+  "extra": {},
+  "expected": "alice just boosted the server!"
+ },
+ {
+  "type": 9,
+  "content": "",
+  "extra": {},
+  "expected": "alice just boosted the server! Mock Guild has achieved **Level 1!**"
+ },
+ {
+  "type": 10,
+  "content": "",
+  "extra": {},
+  "expected": "alice just boosted the server! Mock Guild has achieved **Level 2!**"
+ },
+ {
+  "type": 11,
+  "content": "",
+  "extra": {},
+  "expected": "alice just boosted the server! Mock Guild has achieved **Level 3!**"
+ },
+ {
+  "type": 36,
+  "content": "2024-01-02T04:00:00+00:00",
+  "extra": {},
+  "expected": "alice enabled security actions until <t:1704168000>."
+ },
+ {
+  "type": 25,
+  "content": "x",
+  "extra": {
+   "role_subscription_data": {
+    "role_subscription_listing_id": "5",
+    "tier_name": "Gold",
+    "total_months_subscribed": 1,
+    "is_renewal": false
+   }
+  },
+  "expected": "alice joined **Gold** and has been a subscriber of Mock Guild for 1 month!"
+ },
+ {
+  "type": 25,
+  "content": "x",
+  "extra": {
+   "role_subscription_data": {
+    "role_subscription_listing_id": "5",
+    "tier_name": "Gold",
+    "total_months_subscribed": 3,
+    "is_renewal": true
+   }
+  },
+  "expected": "alice renewed **Gold** and has been a subscriber of Mock Guild for 3 months!"
+ },
+ {
+  "type": 44,
+  "content": "x",
+  "extra": {
+   "purchase_notification": {
+    "type": 0,
+    "guild_product_purchase": {
+     "listing_id": "6",
+     "product_name": "Mug"
+    }
+   }
+  },
+  "expected": "alice has purchased Mug!"
+ },
+ {
+  "type": 3,
+  "content": "",
+  "extra": {
+   "call": {
+    "participants": [
+     "1000"
+    ],
+    "ended_timestamp": null
+   }
+  },
+  "expected": "alice started a call."
+ },
+ {
+  "type": 3,
+  "content": "",
+  "extra": {
+   "call": {
+    "participants": [
+     "2000"
+    ],
+    "ended_timestamp": null
+   }
+  },
+  "expected": "alice started a call. — Join the call"
+ },
+ {
+  "type": 3,
+  "content": "",
+  "extra": {
+   "call": {
+    "participants": [
+     "1000"
+    ],
+    "ended_timestamp": "2024-01-02T04:05:06.678000+00:00"
+   }
+  },
+  "expected": "alice started a call that lasted an hour."
+ },
+ {
+  "type": 3,
+  "content": "",
+  "extra": {
+   "call": {
+    "participants": [
+     "2000"
+    ],
+    "ended_timestamp": "2024-01-02T04:05:06.678000+00:00"
+   }
+  },
+  "expected": "You missed a call from alice that lasted an hour."
+ },
+ {
+  "type": 46,
+  "content": "",
+  "extra": {
+   "embeds": [
+    {
+     "type": "poll_result",
+     "fields": [
+      {
+       "name": "poll_question_text",
+       "value": "Tea?",
+       "inline": false
+      }
+     ]
+    }
+   ]
+  },
+  "expected": "alice's poll Tea? has closed."
+ }
+]

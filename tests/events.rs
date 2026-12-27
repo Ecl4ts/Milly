@@ -5,11 +5,19 @@ mod common;
 use common::{World, world};
 use discord::prelude::*;
 use discord::{
-    AuditLogAction, AutoModRuleTriggerType, EntitlementType, EventStatus, ReactionType, ScheduledEvent,
-    SoundboardSound, StageChannel, StageInstance, Status, SubscriptionStatus,
-    VoiceChannelEffectAnimationType,
+    AuditLogAction, AuditLogEntry, AutoModAction, AutoModRule, AutoModRuleActionType, AutoModRuleTriggerType,
+    BotIntegration, ChannelType, EntitlementType, EventStatus, ExpireBehaviour, Integration,
+    IntegrationAccount, IntegrationApplication, RawAppCommandPermissionsUpdateEvent,
+    RawBulkMessageDeleteEvent, RawIntegrationDeleteEvent, RawMemberRemoveEvent, RawMessageDeleteEvent,
+    RawMessageUpdateEvent, RawPollVoteActionEvent, RawReactionActionEvent, RawReactionClearEmojiEvent,
+    RawReactionClearEvent, RawThreadDeleteEvent, RawThreadMembersUpdate, RawThreadUpdateEvent,
+    RawTypingEvent, Reaction, ReactionType, ScheduledEvent, SoundboardSound, StageChannel, StageInstance,
+    Status, StreamIntegration, SubscriptionStatus, VoiceChannelEffectAnimationType,
 };
-use discord_mock::data::{self, BOT_ID, CHANNEL_ID, GUILD_ID, ROLE_ID, USER_ID, VOICE_ID};
+use discord_mock::{
+    Reply,
+    data::{self, BOT_ID, CHANNEL_ID, GUILD_ID, ROLE_ID, USER_ID, VOICE_ID},
+};
 use serde_json::{Value, json};
 
 const TIME: &str = "2024-01-02T03:04:05+00:00";
@@ -48,6 +56,7 @@ async fn message_events() {
         "author": data::user(USER_ID, "alice"), "edited_timestamp": TIME });
     let (raw, (before, after)) =
         both!(world, "MESSAGE_UPDATE", in_guild(edit) => RawMessageEdit, MessageEdit);
+    let raw: RawMessageUpdateEvent = raw;
     assert_eq!((raw.message_id, raw.channel_id, raw.guild_id), (1, CHANNEL_ID, Some(GUILD_ID)));
     assert_eq!(raw.data["content"], "bye");
     assert_eq!((&*raw.message.content, &*raw.cached_message.unwrap().content), ("bye", "hello"));
@@ -58,13 +67,16 @@ async fn message_events() {
     let gone = in_guild(json!({ "id": "1", "channel_id": CHANNEL_ID.to_string() }));
     let (raw, message) = both!(world, "MESSAGE_DELETE", gone.clone() => RawMessageDelete, MessageDelete);
     assert_eq!((raw.message_id, raw.cached_message.unwrap().id, message.id), (1, 1, 1));
-    let again = world.event::<events::RawMessageDelete>("MESSAGE_DELETE", gone).await;
+    assert_eq!((raw.channel_id, raw.guild_id), (CHANNEL_ID, Some(GUILD_ID)));
+    let again: RawMessageDeleteEvent = world.event::<events::RawMessageDelete>("MESSAGE_DELETE", gone).await;
     assert!(again.cached_message.is_none());
 
     let bulk = in_guild(json!({ "ids": ["2", "3", "99"], "channel_id": CHANNEL_ID.to_string() }));
     let (raw, messages) =
         both!(world, "MESSAGE_DELETE_BULK", bulk => RawBulkMessageDelete, BulkMessageDelete);
+    let raw: RawBulkMessageDeleteEvent = raw;
     assert_eq!(raw.message_ids, [2, 3, 99].into());
+    assert_eq!((raw.channel_id, raw.guild_id), (CHANNEL_ID, Some(GUILD_ID)));
     assert_eq!(raw.cached_messages.len(), 2);
     assert_eq!(messages.iter().map(|m| m.id).collect::<Vec<_>>(), [2, 3]);
     assert_eq!(world.bot.cached_messages().len(), 1);
@@ -87,12 +99,16 @@ async fn reaction_events() {
             "burst": true, "burst_colors": ["#ff0000"], "type": 1 }),
     );
     let (raw, (added, user)) = both!(world, "MESSAGE_REACTION_ADD", add => RawReactionAdd, ReactionAdd);
+    let raw: RawReactionActionEvent = raw;
+    assert_eq!((raw.message_id, raw.channel_id, raw.guild_id), (1, CHANNEL_ID, Some(GUILD_ID)));
     assert_eq!(
         (raw.user_id, raw.message_author_id, raw.event_type),
         (USER_ID, Some(USER_ID), "REACTION_ADD")
     );
     assert!(raw.burst && raw.type_ == ReactionType::Burst && raw.emoji.name == "👍");
-    assert_eq!(raw.burst_colours[0].value, 0xFF0000);
+    assert_eq!((raw.burst_colours[0].value, raw.burst_colors().len()), (0xFF0000, 1));
+    let added: Reaction = added;
+    assert_eq!((added.burst_count, added.normal_count, added.is_custom_emoji()), (0, 0, false));
     assert_eq!(raw.member.unwrap().id, USER_ID);
     assert_eq!((added.count, added.message.id, user.id), (1, 1, USER_ID));
     world.event::<events::ReactionAdd>("MESSAGE_REACTION_ADD", reaction("👎", json!({}))).await;
@@ -104,11 +120,15 @@ async fn reaction_events() {
 
     let (raw, cleared) = both!(world, "MESSAGE_REACTION_REMOVE_EMOJI", reaction("👎", json!({}))
         => RawReactionClearEmoji, ReactionClearEmoji);
+    let raw: RawReactionClearEmojiEvent = raw;
+    assert_eq!((raw.message_id, raw.channel_id, raw.guild_id), (1, CHANNEL_ID, Some(GUILD_ID)));
     assert_eq!((&*raw.emoji.name, cleared.emoji.to_string()), ("👎", "👎".to_owned()));
 
     world.event::<events::ReactionAdd>("MESSAGE_REACTION_ADD", reaction("🎉", json!({}))).await;
     let (raw, (message, reactions)) = both!(world, "MESSAGE_REACTION_REMOVE_ALL", reaction("", json!({}))
         => RawReactionClear, ReactionClear);
+    let raw: RawReactionClearEvent = raw;
+    assert_eq!((raw.channel_id, raw.guild_id), (CHANNEL_ID, Some(GUILD_ID)));
     assert_eq!((raw.message_id, message.id, reactions.len()), (1, 1, 1));
     assert!(world.bot.cached_messages()[0].reactions().is_empty());
 }
@@ -125,6 +145,8 @@ async fn poll_votes() {
         "user_id": USER_ID.to_string(), "answer_id": 1 }));
     let (raw, (user, answer)) =
         both!(world, "MESSAGE_POLL_VOTE_ADD", vote.clone() => RawPollVoteAdd, PollVoteAdd);
+    let raw: RawPollVoteActionEvent = raw;
+    assert_eq!((raw.channel_id, raw.guild_id), (CHANNEL_ID, Some(GUILD_ID)));
     assert_eq!((raw.answer_id, raw.user_id, raw.message_id), (1, USER_ID, 1));
     assert_eq!((user.id, answer.vote_count(), &*answer.media.text), (USER_ID, 1, "Yes"));
     let (_, (_, answer)) =
@@ -158,6 +180,7 @@ async fn member_and_user_events() {
 
     let left = in_guild(json!({ "user": data::user(2001, "robert") }));
     let (raw, member) = both!(world, "GUILD_MEMBER_REMOVE", left => RawMemberRemove, MemberRemove);
+    let raw: RawMemberRemoveEvent = raw;
     assert_eq!((raw.guild_id, raw.user.id, member.id), (GUILD_ID, 2001, 2001));
     assert!(world.guild().get_member(2001).is_none());
     assert_eq!(world.guild().member_count(), Some(2));
@@ -285,6 +308,9 @@ async fn thread_events() {
 
     let (raw, (before, after)) =
         both!(world, "THREAD_UPDATE", thread("chat") => RawThreadUpdate, ThreadUpdate);
+    let raw: RawThreadUpdateEvent = raw;
+    assert_eq!((raw.guild_id, raw.thread_type), (GUILD_ID, ChannelType::PublicThread));
+    assert_eq!(raw.thread.unwrap().id, 4200);
     assert_eq!((raw.thread_id, raw.parent_id, &raw.data["name"]), (4200, CHANNEL_ID, &json!("chat")));
     assert_eq!((&*before.name, &*after.name), ("talk", "chat"));
 
@@ -296,6 +322,8 @@ async fn thread_events() {
         "removed_member_ids": [USER_ID.to_string()] }));
     let (raw, left) =
         both!(world, "THREAD_MEMBERS_UPDATE", leaves => RawThreadMemberRemove, ThreadMemberRemove);
+    let raw: RawThreadMembersUpdate = raw;
+    assert_eq!((raw.guild_id, &raw.data["member_count"]), (GUILD_ID, &json!(1)));
     assert_eq!((raw.thread_id, raw.member_count, left.id), (4200, 1, USER_ID));
 
     let me_out = in_guild(json!({ "id": "4200", "member_count": 0,
@@ -311,6 +339,9 @@ async fn thread_events() {
 
     let gone = in_guild(json!({ "id": "4200", "type": 11, "parent_id": CHANNEL_ID.to_string() }));
     let (raw, deleted) = both!(world, "THREAD_DELETE", gone => RawThreadDelete, ThreadDelete);
+    let raw: RawThreadDeleteEvent = raw;
+    assert_eq!((raw.guild_id, raw.parent_id), (GUILD_ID, CHANNEL_ID));
+    assert_eq!(raw.thread_type, ChannelType::PublicThread);
     assert_eq!((raw.thread_id, raw.thread.unwrap().id, deleted.id), (4200, 4200, 4200));
     assert!(world.guild().get_thread(4200).is_none());
 }
@@ -321,24 +352,41 @@ async fn moderation_and_integration_events() {
     let entry =
         in_guild(json!({ "id": "81", "user_id": USER_ID.to_string(), "target_id": BOT_ID.to_string(),
         "action_type": 20, "reason": "spam", "changes": [] }));
-    let entry = world.event::<events::AuditLogEntryCreate>("GUILD_AUDIT_LOG_ENTRY_CREATE", entry).await;
+    let entry: AuditLogEntry =
+        world.event::<events::AuditLogEntryCreate>("GUILD_AUDIT_LOG_ENTRY_CREATE", entry).await;
     assert_eq!((entry.action, entry.reason.as_deref()), (AuditLogAction::Kick, Some("spam")));
     assert_eq!(entry.user.as_ref().unwrap().id, USER_ID);
 
     let rule = in_guild(json!({ "id": "82", "name": "words", "creator_id": USER_ID.to_string(),
         "event_type": 1, "trigger_type": 1, "trigger_metadata": { "keyword_filter": ["bad"] }, "enabled": true,
         "actions": [{ "type": 1, "metadata": {} }], "exempt_roles": [], "exempt_channels": [] }));
-    let made = world.event::<events::AutomodRuleCreate>("AUTO_MODERATION_RULE_CREATE", rule.clone()).await;
+    let made: AutoModRule =
+        world.event::<events::AutomodRuleCreate>("AUTO_MODERATION_RULE_CREATE", rule.clone()).await;
     assert_eq!((&*made.name, &made.trigger.keyword_filter[..]), ("words", &["bad".to_owned()][..]));
     let changed = world.event::<events::AutomodRuleUpdate>("AUTO_MODERATION_RULE_UPDATE", rule.clone()).await;
     let deleted = world.event::<events::AutomodRuleDelete>("AUTO_MODERATION_RULE_DELETE", rule).await;
     assert_eq!((changed.id, deleted.id), (82, 82));
     let action = in_guild(json!({ "action": { "type": 1, "metadata": {} }, "rule_id": "82",
-        "rule_trigger_type": 1, "user_id": USER_ID.to_string(), "channel_id": CHANNEL_ID.to_string(),
+        "message_id": "7", "alert_system_message_id": "8", "rule_trigger_type": 1, "user_id": USER_ID.to_string(), "channel_id": CHANNEL_ID.to_string(),
         "content": "bad day", "matched_keyword": "bad", "matched_content": "bad" }));
-    let action = world.event::<events::AutomodAction>("AUTO_MODERATION_ACTION_EXECUTION", action).await;
+    let action: AutoModAction =
+        world.event::<events::AutomodAction>("AUTO_MODERATION_ACTION_EXECUTION", action).await;
     assert_eq!((action.rule_id, action.user_id, &*action.content), (82, USER_ID, "bad day"));
     assert_eq!(action.rule_trigger_type, AutoModRuleTriggerType::Keyword);
+    assert_eq!(action.action.type_, AutoModRuleActionType::BlockMessage);
+    assert_eq!((action.message_id, action.alert_system_message_id), (Some(7), Some(8)));
+    assert_eq!(
+        (action.matched_keyword.as_deref(), action.matched_content.as_deref()),
+        (Some("bad"), Some("bad"))
+    );
+    assert_eq!((action.guild_id, action.guild.id, action.channel_id), (GUILD_ID, GUILD_ID, Some(CHANNEL_ID)));
+    assert_eq!((action.channel().unwrap().id(), action.member().unwrap().id), (CHANNEL_ID, USER_ID));
+    world.mock.on("GET", "/guilds/{g}/auto-moderation/rules/{r}", |_| {
+        Reply::json(json!({ "id": "82", "name": "words", "guild_id": GUILD_ID.to_string(), "event_type": 1,
+            "creator_id": USER_ID.to_string(), "trigger_type": 1, "trigger_metadata": {}, "enabled": true,
+            "actions": [], "exempt_roles": [], "exempt_channels": [] }))
+    });
+    assert_eq!(action.fetch_rule().await.unwrap().id, 82);
 
     let integration = in_guild(json!({ "id": "83", "name": "Helper", "type": "discord", "enabled": true,
         "account": { "id": "9", "name": "Helper" }, "application": { "id": "9", "name": "Helper",
@@ -346,8 +394,18 @@ async fn moderation_and_integration_events() {
     let made = world.event::<events::IntegrationCreate>("INTEGRATION_CREATE", integration.clone()).await;
     let changed = world.event::<events::IntegrationUpdate>("INTEGRATION_UPDATE", integration).await;
     assert_eq!((made.id(), changed.id()), (83, 83));
+    let Integration::Bot(bot) = made else { panic!("not a bot integration") };
+    let bot: BotIntegration = bot;
+    assert_eq!((bot.id(), &*bot.name, &*bot.type_, bot.enabled), (83, "Helper", "discord", true));
+    assert_eq!((bot.guild.id, bot.user.is_none(), bot.scopes.len()), (GUILD_ID, true, 0));
+    let account: &IntegrationAccount = &bot.account;
+    assert_eq!((&*account.id, &*account.name), ("9", "Helper"));
+    let application: &IntegrationApplication = &bot.application;
+    assert_eq!((application.id, &*application.name, &*application.description), (9, "Helper", ""));
+    assert!(application.icon.is_none() && application.user.is_none() && application.summary.is_empty());
     let gone = in_guild(json!({ "id": "83", "application_id": "9" }));
-    let raw = world.event::<events::RawIntegrationDelete>("INTEGRATION_DELETE", gone).await;
+    let raw: RawIntegrationDeleteEvent =
+        world.event::<events::RawIntegrationDelete>("INTEGRATION_DELETE", gone).await;
     assert_eq!((raw.integration_id, raw.application_id, raw.guild_id), (83, Some(9), GUILD_ID));
     let guild = world
         .event::<events::GuildIntegrationsUpdate>("GUILD_INTEGRATIONS_UPDATE", in_guild(json!({})))
@@ -356,13 +414,57 @@ async fn moderation_and_integration_events() {
 
     let permissions = in_guild(json!({ "id": "9", "application_id": "9",
         "permissions": [{ "id": ROLE_ID.to_string(), "type": 1, "permission": true }] }));
-    let raw = world
+    let raw: RawAppCommandPermissionsUpdateEvent = world
         .event::<events::RawAppCommandPermissionsUpdate>(
             "APPLICATION_COMMAND_PERMISSIONS_UPDATE",
             permissions,
         )
         .await;
     assert_eq!((raw.target_id, raw.application_id, raw.permissions.len()), (9, 9, 1));
+    assert_eq!(raw.guild.id, GUILD_ID);
+}
+
+#[tokio::test]
+async fn stream_integrations() {
+    let mut world = world(vec![data::guild()]).await;
+    let twitch = in_guild(json!({ "id": "84", "name": "stream", "type": "twitch", "enabled": true,
+        "account": { "id": "t1", "name": "streamer" }, "user": data::user(USER_ID, "alice"), "syncing": false,
+        "role_id": ROLE_ID.to_string(), "enable_emoticons": true, "expire_behavior": 1, "revoked": false,
+        "expire_grace_period": 7, "synced_at": TIME, "subscriber_count": 12, "scopes": ["identify"] }));
+    let made = world.event::<events::IntegrationCreate>("INTEGRATION_CREATE", twitch).await;
+    let Integration::Stream(stream) = made else { panic!("not a stream integration") };
+    let mut stream: StreamIntegration = stream;
+    assert_eq!((stream.id(), &*stream.name, &*stream.type_, stream.enabled), (84, "stream", "twitch", true));
+    assert_eq!((stream.guild.id, &*stream.account.name, stream.scopes.len()), (GUILD_ID, "streamer", 1));
+    assert_eq!((stream.user.as_ref().unwrap().id, stream.role().unwrap().id), (USER_ID, ROLE_ID));
+    assert_eq!((stream.expire_behaviour, stream.expire_grace_period), (ExpireBehaviour::Kick, 7));
+    assert_eq!(stream.expire_behavior(), stream.expire_behaviour);
+    assert!(stream.enable_emoticons && !stream.syncing && stream.synced_at.is_some());
+
+    for (method, path) in [("PATCH", ""), ("POST", "/sync"), ("DELETE", "")] {
+        world.mock.on(method, &format!("/guilds/{{g}}/integrations/{{i}}{path}"), |_| Reply::empty());
+    }
+    stream.edit().expire_behaviour(ExpireBehaviour::RemoveRole).expire_grace_period(1).await.unwrap();
+    let body = world.mock.expect("PATCH", "/guilds/{g}/integrations/{i}").await.json();
+    assert_eq!(body, json!({ "expire_behavior": 0, "expire_grace_period": 1 }));
+    let before = stream.synced_at;
+    stream.sync().await.unwrap();
+    assert!(stream.synced_at > before);
+    stream.delete().reason("done").await.unwrap();
+    let request = world.mock.expect("DELETE", "/guilds/{g}/integrations/{i}").await;
+    assert_eq!(request.header("x-audit-log-reason"), Some("done"));
+}
+
+#[tokio::test]
+async fn typing_events() {
+    let mut world = world(vec![data::guild()]).await;
+    let typing = in_guild(json!({ "channel_id": CHANNEL_ID.to_string(), "user_id": USER_ID.to_string(),
+        "timestamp": 1_704_164_645, "member": data::member(USER_ID, "alice", &[]) }));
+    let (raw, (channel, user, when)) = both!(world, "TYPING_START", typing => RawTyping, Typing);
+    let raw: RawTypingEvent = raw;
+    assert_eq!((raw.channel_id, raw.user_id, raw.guild_id), (CHANNEL_ID, USER_ID, Some(GUILD_ID)));
+    assert_eq!((raw.timestamp.timestamp(), raw.user.unwrap().id), (1_704_164_645, USER_ID));
+    assert_eq!((channel.id(), user.id, when.timestamp()), (CHANNEL_ID, USER_ID, 1_704_164_645));
 }
 
 #[tokio::test]
@@ -506,7 +608,8 @@ async fn soundboard_and_shop_events() {
 
     let entitlement = json!({ "id": "111", "sku_id": "112", "application_id": BOT_ID.to_string(),
         "user_id": USER_ID.to_string(), "type": 8, "deleted": false, "consumed": false });
-    let made = world.event::<events::EntitlementCreate>("ENTITLEMENT_CREATE", entitlement.clone()).await;
+    let made: discord::Entitlement =
+        world.event::<events::EntitlementCreate>("ENTITLEMENT_CREATE", entitlement.clone()).await;
     assert_eq!((made.id, made.type_), (111, EntitlementType::ApplicationSubscription));
     world.event::<events::EntitlementUpdate>("ENTITLEMENT_UPDATE", entitlement.clone()).await;
     world.event::<events::EntitlementDelete>("ENTITLEMENT_DELETE", entitlement).await;
@@ -514,7 +617,8 @@ async fn soundboard_and_shop_events() {
     let subscription = json!({ "id": "113", "user_id": USER_ID.to_string(), "sku_ids": ["112"],
         "entitlement_ids": ["111"], "current_period_start": TIME, "current_period_end": TIME, "status": 0,
         "canceled_at": null });
-    let made = world.event::<events::SubscriptionCreate>("SUBSCRIPTION_CREATE", subscription.clone()).await;
+    let made: discord::Subscription =
+        world.event::<events::SubscriptionCreate>("SUBSCRIPTION_CREATE", subscription.clone()).await;
     assert_eq!((made.id, made.status), (113, SubscriptionStatus::Active));
     world.event::<events::SubscriptionUpdate>("SUBSCRIPTION_UPDATE", subscription.clone()).await;
     world.event::<events::SubscriptionDelete>("SUBSCRIPTION_DELETE", subscription).await;

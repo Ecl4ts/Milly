@@ -226,16 +226,6 @@ impl Asset {
         Self::new(http, format!("/{path}-icons/{id}/{icon}.png?size=1024"), icon.to_string(), false)
     }
 
-    /// `asset_type` is `icon` or `cover_image`.
-    pub(crate) fn from_app_icon(
-        http: &HTTPClient,
-        id: u64,
-        icon: impl fmt::Display,
-        asset_type: &str,
-    ) -> Self {
-        Self::new(http, format!("/app-icons/{id}/{asset_type}.png?size=1024"), icon.to_string(), false)
-    }
-
     pub(crate) fn from_cover_image(http: &HTTPClient, id: u64, cover_image: impl fmt::Display) -> Self {
         let path = format!("/app-assets/{id}/store/{cover_image}.png?size=1024");
         Self::new(http, path, cover_image.to_string(), false)
@@ -437,11 +427,6 @@ mod tests {
             (Asset::from_guild_banner(&http, 1, 2, "b"), "/guilds/1/users/2/banners/b.png?size=1024", false),
             (Asset::from_avatar_decoration(&http, "d"), "/avatar-decoration-presets/d.png?size=96", true),
             (Asset::from_icon(&http, 1, "i", "role"), "/role-icons/1/i.png?size=1024", false),
-            (
-                Asset::from_app_icon(&http, 1, "i", "cover_image"),
-                "/app-icons/1/cover_image.png?size=1024",
-                false,
-            ),
             (Asset::from_cover_image(&http, 1, "c"), "/app-assets/1/store/c.png?size=1024", false),
             (Asset::from_guild_image(&http, 1, "a_s", "splashes"), "/splashes/1/a_s.gif?size=1024", true),
             (Asset::from_guild_icon(&http, 1, "i"), "/icons/1/i.png?size=1024", false),
@@ -452,7 +437,7 @@ mod tests {
             assert_eq!(asset.is_animated(), animated, "{path}");
             assert_eq!(format!("{asset:?}"), format!("<Asset url={path:?}>"));
         }
-        assert_eq!(Asset::from_app_icon(&http, 1, "hash", "icon").key(), "hash");
+        assert_eq!(Asset::from_icon(&http, 1, "hash", "app").key(), "hash");
     }
 
     #[test]

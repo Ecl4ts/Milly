@@ -218,3 +218,8 @@ Where the port had to choose, and why. Newest sections last.
 - `Guild::voice_client()` and `Client::voice_clients()` give `VoiceClient`s. A connection made with `cls` is found with
   `guild.voice_protocol::<T>()`, because Rust needs to know the type.
 - A probed bitrate is at least 512 kbit/s. That looks like a mistake in discord.py (`max` for `min`) but is kept.
+
+## Bugs of discord.py that are not copied
+
+- `MessageApplication.icon` and `cover`: discord.py builds `app-icons/{id}/icon.png` and `app-icons/{id}/cover_image.png`,
+  which are always 404. The real address has the hash (checked against the CDN on 2026-12-27), so ours does too.

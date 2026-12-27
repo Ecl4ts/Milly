@@ -49,11 +49,11 @@ pub struct MessageApplication {
 impl MessageApplication {
     /// The icon of the application.
     pub fn icon(&self) -> Option<Asset> {
-        Some(Asset::from_app_icon(self.http.get().ok()?, self.id, self.icon.as_ref()?, "icon"))
+        Some(Asset::from_icon(self.http.get().ok()?, self.id, self.icon.as_ref()?, "app"))
     }
     /// The Rich Presence cover image of the application.
     pub fn cover(&self) -> Option<Asset> {
-        Some(Asset::from_app_icon(self.http.get().ok()?, self.id, self.cover_image.as_ref()?, "cover_image"))
+        Some(Asset::from_icon(self.http.get().ok()?, self.id, self.cover_image.as_ref()?, "app"))
     }
 }
 

@@ -8,9 +8,10 @@ use discord::prelude::*;
 use discord::utils::{snowflake_time, utcnow};
 use discord::{
     AutoModPresets, AutoModRule, AutoModRuleAction, AutoModRuleActionType, AutoModRuleEventType,
-    AutoModRuleTriggerType, AutoModTrigger, Emoji, EntityType, EventStatus, GuildSticker, Onboarding, OnboardingMode,
-    OnboardingPrompt, OnboardingPromptOption, OnboardingPromptType, PrivacyLevel, ScheduledEvent, SoundboardSound,
-    StageInstance, StandardSticker, StickerItem, StickerPack, Template, WelcomeChannel, WelcomeScreen,
+    AutoModRuleTriggerType, AutoModTrigger, Emoji, EntityType, EventStatus, GuildSticker, Onboarding,
+    OnboardingMode, OnboardingPrompt, OnboardingPromptOption, OnboardingPromptType, PrivacyLevel,
+    ScheduledEvent, SoundboardSound, StageInstance, StandardSticker, StickerItem, StickerPack, Template,
+    WelcomeChannel, WelcomeScreen,
 };
 use discord_mock::{Reply, data};
 use serde_json::{Value, json};
@@ -83,13 +84,19 @@ async fn automod_rules() {
     let rule: AutoModRule = guild.fetch_automod_rule(60).await.unwrap();
     assert_eq!((rule.id(), rule.name.as_str(), rule.enabled, &rule.guild), (60, "Words", true, &guild));
     assert_eq!((rule.creator_id, rule.creator()), (2000, Some(world.member())));
-    assert_eq!((rule.event_type, rule.trigger.type_), (AutoModRuleEventType::MessageSend, AutoModRuleTriggerType::Keyword));
+    assert_eq!(
+        (rule.event_type, rule.trigger.type_),
+        (AutoModRuleEventType::MessageSend, AutoModRuleTriggerType::Keyword)
+    );
     assert_eq!(rule.actions()[0].type_, AutoModRuleActionType::BlockMessage);
     assert_eq!((rule.exempt_role_ids.len(), rule.exempt_roles()[0].name.as_str()), (1, "admin"));
     assert_eq!((rule.exempt_channel_ids.len(), rule.exempt_channels().len()), (2, 1));
     assert!(rule.is_exempt(world.channel()) && !rule.is_exempt(world.member()));
     let dict = rule.to_dict();
-    assert_eq!((&dict["name"], &dict["trigger_metadata"]["keyword_filter"]), (&json!("Words"), &json!(["bad"])));
+    assert_eq!(
+        (&dict["name"], &dict["trigger_metadata"]["keyword_filter"]),
+        (&json!("Words"), &json!(["bad"]))
+    );
     assert_eq!(guild.fetch_automod_rules().await.unwrap(), [rule.clone()]);
 
     let trigger = AutoModTrigger::new().mention_limit(3);
@@ -111,13 +118,17 @@ async fn automod_rules() {
     let edited = rule.edit().name("New").enabled(false).reason("why").await.unwrap();
     assert_eq!((edited.name.as_str(), edited.enabled), ("New", false));
     let sent = &mock.requests_to("PATCH", "/guilds/{g}/auto-moderation/rules/{r}")[0];
-    assert_eq!((sent.json(), sent.header("x-audit-log-reason")), (json!({ "name": "New", "enabled": false }), Some("why")));
+    assert_eq!(
+        (sent.json(), sent.header("x-audit-log-reason")),
+        (json!({ "name": "New", "enabled": false }), Some("why"))
+    );
     rule.delete().await.unwrap();
     assert_eq!(mock.requests_to("DELETE", "/guilds/{g}/auto-moderation/rules/{r}").len(), 1);
 
     let both = AutoModTrigger::new().mention_limit(3).keyword_filter(["x"]);
     let none: [AutoModRuleAction; 0] = [];
-    let error = guild.create_automod_rule("x", AutoModRuleEventType::MessageSend, both, none).await.unwrap_err();
+    let error =
+        guild.create_automod_rule("x", AutoModRuleEventType::MessageSend, both, none).await.unwrap_err();
     assert!(error.to_string().starts_with("Please pass only one of keyword_filter"), "{error}");
 }
 
@@ -136,7 +147,10 @@ async fn onboarding() {
     mock.on("PUT", "/guilds/{g}/onboarding", move |_| Reply::json(json.clone()));
 
     let onboarding: Onboarding = guild.onboarding().await.unwrap();
-    assert_eq!((&onboarding.guild, onboarding.enabled, onboarding.mode), (&guild, true, OnboardingMode::Advanced));
+    assert_eq!(
+        (&onboarding.guild, onboarding.enabled, onboarding.mode),
+        (&guild, true, OnboardingMode::Advanced)
+    );
     assert_eq!((onboarding.default_channel_ids.len(), onboarding.default_channels().len()), (2, 2));
     assert_eq!(onboarding.prompts.len(), 1);
     let got: &OnboardingPrompt = onboarding.get_prompt(81).unwrap();
@@ -144,8 +158,14 @@ async fn onboarding() {
     assert!(!got.single_select && got.required && got.in_onboarding && onboarding.get_prompt(1).is_none());
     assert_eq!((got.guild().unwrap(), got.options.len()), (guild.clone(), 1));
     let chosen: &OnboardingPromptOption = got.get_option(82).unwrap();
-    assert_eq!((chosen.id(), chosen.title.as_str(), chosen.description.as_deref()), (82, "Rust", Some("Crabs")));
-    assert_eq!((chosen.emoji.as_ref().unwrap().name.as_str(), chosen.guild().unwrap()), ("🦀", guild.clone()));
+    assert_eq!(
+        (chosen.id(), chosen.title.as_str(), chosen.description.as_deref()),
+        (82, "Rust", Some("Crabs"))
+    );
+    assert_eq!(
+        (chosen.emoji.as_ref().unwrap().name.as_str(), chosen.guild().unwrap()),
+        ("🦀", guild.clone())
+    );
     assert_eq!((chosen.channel_ids.len(), chosen.channels().unwrap()[0].id()), (1, 4000));
     assert_eq!((chosen.role_ids.len(), chosen.roles().unwrap()[0].id), (1, 5000));
 
@@ -313,7 +333,8 @@ async fn scheduled_events() {
     assert_eq!(started.status, EventStatus::Active);
     assert_eq!(started.end().reason("over").await.unwrap().status, EventStatus::Completed);
     assert_eq!(event.cancel().await.unwrap().status, EventStatus::Cancelled);
-    let statuses: Vec<_> = mock.requests_to("PATCH", one).iter().map(|r| r.json()["status"].clone()).collect();
+    let statuses: Vec<_> =
+        mock.requests_to("PATCH", one).iter().map(|r| r.json()["status"].clone()).collect();
     assert_eq!(statuses, [2, 3, 4]);
     event.delete().await.unwrap();
     assert_eq!(mock.requests_to("DELETE", one).len(), 1);
@@ -403,7 +424,10 @@ async fn stickers() {
     });
 
     let wave: GuildSticker = guild.stickers().remove(0);
-    assert_eq!((wave.name.as_str(), wave.description.as_str(), wave.emoji.as_str()), ("Wave", "Hello", "wave"));
+    assert_eq!(
+        (wave.name.as_str(), wave.description.as_str(), wave.emoji.as_str()),
+        ("Wave", "Hello", "wave")
+    );
     assert_eq!((wave.available, wave.guild_id), (true, 3000));
     assert_eq!(wave.url(), "https://cdn.discordapp.com/stickers/71.png");
     assert_eq!(wave.created_at(), snowflake_time(71));
@@ -422,7 +446,10 @@ async fn stickers() {
     let cat: &StandardSticker = pack.cover_sticker().unwrap();
     assert_eq!((cat.id(), cat.pack_id, cat.sort_value), (72, 8, 5));
     assert_eq!((cat.name.as_str(), cat.description.as_str()), ("Cat", "Meow"));
-    assert_eq!((cat.tags.as_slice(), cat.format), (&["cat".into(), "meow".into()][..], discord::StickerFormatType::Lottie));
+    assert_eq!(
+        (cat.tags.as_slice(), cat.format),
+        (&["cat".into(), "meow".into()][..], discord::StickerFormatType::Lottie)
+    );
     assert_eq!(cat.pack().await.unwrap().name, "Cats");
 }
 
@@ -466,7 +493,10 @@ async fn soundboard_sounds() {
     assert_eq!(guild.fetch_soundboard_sounds().await.unwrap(), [honk.clone()]);
     guild.create_soundboard_sound("honk", b"OggSdata".to_vec()).volume(0.5).emoji("🦆").await.unwrap();
     let sent = mock.requests_to("POST", path)[0].json();
-    assert_eq!((&sent["name"], &sent["volume"], &sent["emoji_name"]), (&json!("honk"), &json!(0.5), &json!("🦆")));
+    assert_eq!(
+        (&sent["name"], &sent["volume"], &sent["emoji_name"]),
+        (&json!("honk"), &json!(0.5), &json!("🦆"))
+    );
     assert!(sent["sound"].as_str().unwrap().starts_with("data:audio/ogg;base64,"));
     honk.delete().reason("why").await.unwrap();
     assert_eq!(mock.requests_to("DELETE", one).len(), 1);

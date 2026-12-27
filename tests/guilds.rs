@@ -372,15 +372,24 @@ async fn guild_attributes() {
     let guild: Guild = world.guild();
     let general = Some(world.channel());
     assert_eq!((guild.rules_channel(), guild.public_updates_channel()), (general.clone(), general.clone()));
-    assert_eq!((guild.safety_alerts_channel(), guild.widget_channel().unwrap().id()), (general, data::VOICE_ID));
-    assert!(!guild.system_channel_flags().join_notifications && guild.system_channel_flags().premium_subscriptions);
+    assert_eq!(
+        (guild.safety_alerts_channel(), guild.widget_channel().unwrap().id()),
+        (general, data::VOICE_ID)
+    );
+    assert!(
+        !guild.system_channel_flags().join_notifications
+            && guild.system_channel_flags().premium_subscriptions
+    );
     assert_eq!((guild.premium_tier, guild.premium_subscription_count, guild.bitrate_limit()), (2, 7, 256e3));
     assert!(guild.premium_progress_bar_enabled && guild.large());
     assert_eq!((guild.vanity_url_code.as_deref(), guild.afk_timeout), (Some("mock"), 300));
     assert_eq!(guild.vanity_url().as_deref(), Some("https://discord.gg/mock"));
     assert_eq!((guild.max_members, guild.max_presences), (Some(500_000), Some(9)));
     assert_eq!((guild.max_video_channel_users, guild.max_stage_video_users), (Some(25), Some(50)));
-    assert_eq!((guild.mfa_level, guild.nsfw_level), (discord::MFALevel::Require2fa, discord::NSFWLevel::AgeRestricted));
+    assert_eq!(
+        (guild.mfa_level, guild.nsfw_level),
+        (discord::MFALevel::Require2fa, discord::NSFWLevel::AgeRestricted)
+    );
     assert_eq!(guild.verification_level, discord::VerificationLevel::Highest);
     assert_eq!(guild.explicit_content_filter, discord::ContentFilter::AllMembers);
     assert_eq!(guild.default_notifications, discord::NotificationLevel::OnlyMentions);
@@ -388,8 +397,15 @@ async fn guild_attributes() {
     assert_eq!(guild.default_role().id, guild.id);
     assert_eq!(guild.premium_subscriber_role().unwrap().name, "boost");
     assert_eq!((guild.self_role().unwrap().id, guild.premium_subscribers()), (5003, vec![world.member()]));
-    assert!(guild.invites_paused() && guild.dms_paused() && guild.is_dm_spam_detected() && !guild.is_raid_detected());
-    assert!(guild.invites_paused_until().is_some() && guild.dms_paused_until() == guild.invites_paused_until());
+    assert!(
+        guild.invites_paused()
+            && guild.dms_paused()
+            && guild.is_dm_spam_detected()
+            && !guild.is_raid_detected()
+    );
+    assert!(
+        guild.invites_paused_until().is_some() && guild.dms_paused_until() == guild.invites_paused_until()
+    );
     assert!(guild.dm_spam_detected_at().is_some() && guild.raid_detected_at().is_none());
     assert_eq!(guild.get_channel_or_thread(4030).unwrap().id(), 4030);
     assert_eq!(guild.get_channel_or_thread(4000).unwrap().id(), 4000);
@@ -411,7 +427,9 @@ async fn other_guild_requests() {
     world.mock.on("POST", "/guilds/{g}/integrations", |_| Reply::empty());
     world.mock.on("PATCH", "/guilds/{g}/widget", |_| Reply::json(json!({})));
     world.mock.on("POST", "/guilds/{g}/channels", |_| Reply::json(data::channel(4100, "new", 4)));
-    world.mock.on("GET", "/guilds/{g}/threads/active", |_| Reply::json(json!({ "threads": [], "members": [] })));
+    world
+        .mock
+        .on("GET", "/guilds/{g}/threads/active", |_| Reply::json(json!({ "threads": [], "members": [] })));
     guild.create_integration("twitch", 77u64).await.unwrap();
     let sent = world.mock.requests_to("POST", "/guilds/{g}/integrations")[0].json();
     assert_eq!(sent, json!({ "type": "twitch", "id": "77" }));
