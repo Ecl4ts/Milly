@@ -137,4 +137,13 @@ mod tests {
         assert_eq!(json, serde_json::json!({"id": 2, "filename": "a.png", "description": "alt"}));
         assert!(File::new("does/not/exist.png").is_err());
     }
+
+    #[test]
+    fn spoiler_flag_wins_over_the_name() {
+        let name = |file: File| (file.filename(), file.spoiler);
+        let hidden = || File::from_bytes("x", "SPOILER_.gitignore");
+        assert_eq!(name(hidden()), ("SPOILER_.gitignore".into(), true));
+        assert_eq!(name(hidden().spoiler(false)), (".gitignore".into(), false));
+        assert_eq!(name(File::from_bytes("x", ".gitignore").spoiler(true)), ("SPOILER_.gitignore".into(), true));
+    }
 }

@@ -80,3 +80,102 @@ async fn rate_limits_and_server_errors_are_retried() {
     world.mock.on("POST", "/channels/{id}/messages", |_| Reply::error(429, 0, "banned"));
     assert_eq!(world.channel().send("x").await.unwrap_err().http().unwrap().status, 429);
 }
+
+#[tokio::test]
+async fn typing_shows_until_the_guard_is_dropped() {
+    let world = common::world(vec![data::guild()]).await;
+    world.mock.on("POST", "/channels/{id}/typing", |_| Reply::empty());
+    let sent = || world.mock.requests_to("POST", "/channels/{id}/typing").len();
+    let channel: discord::MessageableChannel = world.channel().into();
+    tokio::time::pause();
+
+    channel.typing().await.unwrap();
+    tokio::time::sleep(Duration::from_secs(11)).await;
+    assert_eq!(sent(), 1, "only once without a guard");
+
+    let typing = world.channel().typing().await.unwrap();
+    tokio::time::sleep(Duration::from_millis(5100)).await;
+    tokio::time::resume();
+    world.mock.expect("POST", "/channels/{id}/typing").await;
+    while sent() < 3 {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    drop(typing);
+}
+
+#[tokio::test]
+async fn history_and_pins() {
+    let world = common::world(vec![data::guild()]).await;
+    // 250 messages with the IDs 1 to 250.
+    world.mock.on("GET", "/channels/{id}/messages", |request| {
+        let query = |name: &str| {
+            let mut pairs = request.query.split('&').filter_map(|pair| pair.split_once('='));
+            pairs.find(|(key, _)| *key == name).and_then(|(_, value)| value.parse::<u64>().ok())
+        };
+        let limit = query("limit").unwrap();
+        let ids: Vec<u64> = if let Some(after) = query("after") {
+            (after + 1..=250.min(after + limit)).rev().collect()
+        } else if let Some(around) = query("around") {
+            (around - limit / 2..=around + limit / 2).rev().collect()
+        } else {
+            (1..query("before").unwrap_or(251)).rev().take(limit as usize).collect()
+        };
+        Reply::json(ids.iter().map(|id| data::message(*id, "x")).collect())
+    });
+    let channel = world.channel();
+    let ids = |messages: Vec<Message>| messages.iter().map(|message| message.id).collect::<Vec<_>>();
+    let range = |range: std::ops::RangeInclusive<u64>| range.collect::<Vec<_>>();
+    let backwards = |range: std::ops::RangeInclusive<u64>| range.rev().collect::<Vec<_>>();
+
+    assert_eq!(ids(channel.history().await.unwrap()), backwards(151..=250));
+    assert_eq!(ids(channel.history().limit(None).await.unwrap()), backwards(1..=250));
+    assert_eq!(ids(channel.history().limit(120).after(5).await.unwrap()), range(6..=125));
+    assert_eq!(ids(channel.history().after(5).before(9).await.unwrap()), range(6..=8));
+    assert_eq!(ids(channel.history().limit(2).before(9).after(7).oldest_first(false).await.unwrap()), [8]);
+    assert_eq!(ids(channel.history().limit(3).around(100).await.unwrap()), [101, 100, 99]);
+    assert!(channel.history().limit(None).around(100).await.is_err());
+    assert!(channel.history().limit(102).around(100).await.is_err());
+    let mut stream = channel.history().limit(None).stream();
+    assert_eq!(stream.next().await.unwrap().unwrap().id, 250);
+
+    world.mock.on("GET", "/channels/{id}/messages/pins", |request| {
+        let first = !request.query.contains("before=");
+        let ids = if first { 51..=100 } else { 41..=50 };
+        let pin = |id| {
+            json!({ "pinned_at": format!("2024-01-01T00:{:02}:00+00:00", id % 60), "message": data::message(id, "x") })
+        };
+        Reply::json(json!({ "items": ids.rev().map(pin).collect::<Vec<_>>(), "has_more": first }))
+    });
+    let pins = channel.pins().limit(None).await.unwrap();
+    assert_eq!(pins[0].pinned_at.unwrap().to_rfc3339(), "2024-01-01T00:40:00+00:00");
+    assert_eq!(ids(pins), backwards(41..=100));
+    assert_eq!(ids(channel.pins().limit(2).oldest_first(true).await.unwrap()).len(), 50, "the mock ignores it");
+
+    world.mock.on("GET", "/channels/{c}/messages/{m}", |_| Reply::json(data::message(77, "found")));
+    assert_eq!(world.member().guild.id, channel.guild.id);
+    assert_eq!(channel.fetch_message(77).await.unwrap().content, "found");
+}
+
+#[tokio::test]
+async fn components_of_received_and_edited_messages() {
+    let mut world = common::world(vec![data::guild()]).await;
+    world.mock.on("GET", "/file.png", |_| Reply::bytes("image"));
+    let url = format!("{}/file.png", world.mock.api_base());
+    let mut json = data::message(70, "look");
+    json["components"] = json!([
+        { "type": 12, "items": [{ "media": { "url": url, "width": 5 }, "spoiler": true }] },
+        { "type": 12345 },
+    ]);
+    let message = world.event::<events::Message>("MESSAGE_CREATE", json.clone()).await;
+    let first = |message: &Message| match &message.components[..] {
+        [discord::Component::MediaGallery(gallery)] => gallery.items[0].clone(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!((first(&message).media.width, first(&message).spoiler), (Some(5), true));
+    assert_eq!(&first(&message).media.read().await.unwrap()[..], b"image");
+
+    json["components"][0]["items"][0]["spoiler"] = json!(false);
+    let (before, after) = world.event::<events::MessageEdit>("MESSAGE_UPDATE", json).await;
+    assert_eq!((first(&before).spoiler, first(&after).spoiler), (true, false));
+    assert_eq!(&first(&after).media.read().await.unwrap()[..], b"image");
+}

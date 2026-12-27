@@ -857,6 +857,11 @@ impl<T: Send + 'static> AsyncIterator<T> {
         Self(pages.try_flatten().boxed())
     }
 
+    /// For iterators that need a request before they can start.
+    pub(crate) fn later(iterator: impl Future<Output = Result<Self>> + Send + 'static) -> Self {
+        Self(stream::once(iterator).try_flatten().boxed())
+    }
+
     /// The next item, or `None` at the end.
     pub async fn next(&mut self) -> Option<Result<T>> {
         self.0.next().await
@@ -964,5 +969,103 @@ mod tests {
 
         let mut failing = AsyncIterator::<u8>::pages((), |()| async { Err(crate::Error::TimeoutError) });
         assert!(failing.next().await.unwrap().is_err());
+    }
+
+    #[test]
+    fn snowflake_times_of_real_ids() {
+        for (id, time) in [
+            (10000000000000000, "2015-01-28T14:16:25+00:00"),
+            (12345678901234567, "2015-02-04T01:37:19+00:00"),
+            (100000000000000000, "2015-10-03T22:44:17+00:00"),
+            (123456789012345678, "2015-12-07T16:13:12+00:00"),
+            (661720302316814366, "2020-01-01T00:00:14+00:00"),
+            (1000000000000000000, "2022-07-22T11:22:59+00:00"),
+        ] {
+            let parsed = parse_time(time).unwrap().unwrap();
+            assert_eq!(snowflake_time(id).timestamp(), parsed.timestamp());
+        }
+        assert_eq!(parse_time(None).unwrap(), None);
+        assert!(parse_time("yesterday").is_err());
+    }
+
+    #[tokio::test]
+    async fn find_and_as_chunks_take_both_kinds_of_iterators() {
+        let numbers = || AsyncIterator::pages((), |()| async { Ok((vec![1, 2, 3, 4, 5, 6], None)) });
+        assert_eq!(find(|x| *x > 2, [1, 2, 3, 4]), Some(3));
+        assert_eq!(find(|x| *x > 9, [1, 2, 3, 4]), None);
+        assert_eq!(find(|x| *x > 2, numbers()).await.unwrap(), Some(3));
+        for size in 2..6 {
+            let expected: Vec<Vec<i32>> = [1, 2, 3, 4, 5, 6].chunks(size).map(<[_]>::to_vec).collect();
+            assert_eq!(as_chunks([1, 2, 3, 4, 5, 6], size).unwrap().collect::<Vec<_>>(), expected);
+            assert_eq!(as_chunks(numbers(), size).unwrap().flatten().await.unwrap(), expected);
+        }
+        assert!(as_chunks([1], 0).is_err());
+    }
+
+    #[test]
+    fn icon_sizes() {
+        assert!((4..=12).all(|power| valid_icon_size(1 << power)));
+        assert!(![0, 20, 103, 500, 8192].into_iter().any(valid_icon_size));
+    }
+
+    #[test]
+    fn invites_and_templates() {
+        for host in ["https://discordapp.com/invite/", "https://discord.com/invite/", "https://discord.gg/", ""] {
+            assert_eq!(resolve_invite(format!("{host}abc")).unwrap().code, "abc");
+        }
+        for event in [22222222, 4098, 727] {
+            let invite = resolve_invite(format!("https://discord.gg/abc?event={event}")).unwrap();
+            assert_eq!((invite.code.as_str(), invite.event), ("abc", Some(event)));
+        }
+        for host in ["https://discordapp.com/template/", "https://discord.com/template/", "https://discord.new/", ""] {
+            assert_eq!(resolve_template(&format!("{host}foobar")), "foobar");
+        }
+    }
+
+    #[test]
+    fn mentions_and_markdown() {
+        for mention in
+            ["@everyone", "@here", "<@80088516616269824>", "<@!80088516616269824>", "<@&381978264698224660>"]
+        {
+            let text = format!("one {mention} two");
+            assert!(!escape_mentions(mention).contains(mention));
+            assert_eq!(escape_mentions(&text), text.replace('@', "@\u{200b}"));
+        }
+        assert_eq!(remove_markdown("**a** _b_ ~~c~~ `d`").to_string(), "a b c d");
+        assert_eq!(escape_markdown("**a** https://x.y/_z_").to_string(), r"\*\*a\*\* https://x.y/_z_");
+    }
+
+    #[test]
+    fn timestamps() {
+        let time = |seconds| DateTime::from_timestamp(seconds, 0).unwrap();
+        assert_eq!(format_dt(time(0), None), "<t:0>");
+        assert_eq!(format_dt(time(1577836800), None), "<t:1577836800>");
+        assert_eq!(format_dt(time(1577836800), TimestampStyle::FullDateShortTime), "<t:1577836800:F>");
+        assert_eq!(format_dt(time(2000000000), TimestampStyle::LongDate), "<t:2000000000:D>");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn waiting_until_a_time() {
+        assert_eq!(compute_timedelta(utcnow() - chrono::TimeDelta::hours(1)), std::time::Duration::ZERO);
+        let start = tokio::time::Instant::now();
+        sleep_until(utcnow() + chrono::TimeDelta::seconds(60)).await;
+        assert!(start.elapsed().as_secs() >= 59);
+    }
+
+    #[test]
+    fn oauth_urls() {
+        let url = oauth_url(5).permissions(crate::Permissions::from_value(8)).guild(7).disable_guild_select(true);
+        assert_eq!(
+            url.to_string(),
+            "https://discord.com/oauth2/authorize?client_id=5&scope=bot+applications.commands&permissions=8\
+             &guild_id=7&disable_guild_select=true"
+        );
+    }
+
+    #[test]
+    fn terminals() {
+        let file = std::fs::File::open("Cargo.toml").unwrap();
+        assert!(is_docker() || !stream_supports_colour(&file));
+        assert!(setup_logging().root(false).init());
     }
 }

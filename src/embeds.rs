@@ -7,16 +7,16 @@ use crate::flags::EmbedFlags;
 use crate::internal::{lenient, nullable};
 use crate::utils::DateTime;
 
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
+}
+
 macro_rules! part {
     ($(#[$m:meta])* $name:ident { $( $(#[$fm:meta])* $f:ident: $t:ty ),* $(,)? }) => {
         $(#[$m])*
         #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
         #[serde(default)]
         pub struct $name { $( $(#[$fm])* #[serde(skip_serializing_if = "Option::is_none")] pub $f: Option<$t>, )* }
-        impl $name {
-            #[allow(dead_code)]
-            fn is_empty(&self) -> bool { *self == Self::default() }
-        }
     };
 }
 
@@ -157,16 +157,16 @@ pub struct Embed {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub timestamp: Option<DateTime>,
     /// The colour of the bar on the left.
-    #[serde(rename = "color", with = "raw_colour", skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "color", skip_serializing_if = "Option::is_none")]
     pub colour: Option<Colour>,
     /// The footer.
-    #[serde(deserialize_with = "nullable", skip_serializing_if = "EmbedFooter::is_empty")]
+    #[serde(deserialize_with = "nullable", skip_serializing_if = "is_default")]
     pub footer: EmbedFooter,
     /// The large image.
-    #[serde(deserialize_with = "nullable", skip_serializing_if = "EmbedMedia::is_empty")]
+    #[serde(deserialize_with = "nullable", skip_serializing_if = "is_default")]
     pub image: EmbedMedia,
     /// The small image on the right.
-    #[serde(deserialize_with = "nullable", skip_serializing_if = "EmbedMedia::is_empty")]
+    #[serde(deserialize_with = "nullable", skip_serializing_if = "is_default")]
     pub thumbnail: EmbedMedia,
     /// The video. Only Discord can set this.
     #[serde(deserialize_with = "nullable", skip_serializing)]
@@ -175,7 +175,7 @@ pub struct Embed {
     #[serde(deserialize_with = "nullable", skip_serializing)]
     pub provider: EmbedProvider,
     /// The author.
-    #[serde(deserialize_with = "nullable", skip_serializing_if = "EmbedAuthor::is_empty")]
+    #[serde(deserialize_with = "nullable", skip_serializing_if = "is_default")]
     pub author: EmbedAuthor,
     /// The fields, up to 25.
     #[serde(deserialize_with = "lenient", skip_serializing_if = "Vec::is_empty")]
@@ -202,18 +202,6 @@ str_enum! {
         Link = "link" => "link",
         /// The result of a poll.
         PollResult = "poll_result" => "poll_result",
-    }
-}
-
-mod raw_colour {
-    use super::Colour;
-    use serde::{Deserialize, Deserializer, Serialize, Serializer};
-
-    pub(super) fn serialize<S: Serializer>(colour: &Option<Colour>, s: S) -> Result<S::Ok, S::Error> {
-        colour.map(|c| c.value).serialize(s)
-    }
-    pub(super) fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Colour>, D::Error> {
-        Ok(Option::<u32>::deserialize(d)?.map(Colour::new))
     }
 }
 
@@ -394,5 +382,75 @@ impl Embed {
     /// Whether the embed has nothing to show.
     pub fn is_empty(&self) -> bool {
         *self == Self { type_: self.type_, flags: self.flags, ..Self::default() }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! Ports discord.py's `test_embed.py`.
+    use super::*;
+
+    #[test]
+    fn footer_and_author_can_be_set_and_removed() {
+        let embed = Embed::new().set_footer("text").set_author(EmbedAuthor::new("name").url("u").icon_url("i"));
+        assert_eq!(embed.footer.text.as_deref(), Some("text"));
+        assert_eq!(embed.footer.icon_url, None);
+        let author = &embed.author;
+        assert_eq!((&author.name, &author.url, &author.icon_url), (&some("name"), &some("u"), &some("i")));
+        let embed = embed.set_footer(EmbedFooter::default().icon_url("icon")).remove_author();
+        assert_eq!((embed.footer.text.as_deref(), embed.footer.icon_url.as_deref()), (None, Some("icon")));
+        assert!(embed.remove_footer().is_empty());
+    }
+
+    fn some(text: &str) -> Option<String> {
+        Some(text.into())
+    }
+
+    #[test]
+    fn images_can_be_set_and_cleared() {
+        let embed = Embed::new().set_thumbnail("a").set_image("b");
+        assert_eq!((&embed.thumbnail.url, &embed.image.url), (&some("a"), &some("b")));
+        let embed = embed.set_thumbnail(None).set_image(None);
+        assert_eq!((embed.thumbnail.url, embed.image.url), (None, None));
+    }
+
+    #[test]
+    fn fields() {
+        let embed = Embed::new().add_field("a", 1).add_field("b", 2).inline(false);
+        assert_eq!((embed.fields[0].inline, embed.fields[1].inline), (true, false));
+        let embed = embed.insert_field_at(0, "first", 0, true).set_field_at(1, "A", "one", false).unwrap();
+        let names: Vec<_> = embed.fields.iter().map(|f| (f.name.as_str(), f.value.as_str())).collect();
+        assert_eq!(names, [("first", "0"), ("A", "one"), ("b", "2")]);
+        let embed = embed.remove_field(0).remove_field(9);
+        assert_eq!(embed.fields.len(), 2);
+        assert!(embed.clone().set_field_at(2, "x", "y", true).is_err());
+        assert!(embed.clear_fields().fields.is_empty());
+    }
+
+    #[test]
+    fn length_counts_what_discord_counts() {
+        let embed = Embed::new().title("title").description("description").url("ignored");
+        assert_eq!(embed.len(), 16);
+        assert_eq!(embed.set_footer("footer").set_author("me").add_field("four", "äöü").len(), 16 + 6 + 2 + 7);
+    }
+
+    #[test]
+    fn json_goes_both_ways() {
+        let data = serde_json::json!({
+            "title": "Test", "description": "d", "url": "https://example.com", "color": 0x00FF00, "flags": 32,
+            "timestamp": "2024-07-03T12:34:56Z", "type": "rich", "provider": { "name": "p", "url": "q" },
+            "video": { "url": "v", "height": 3, "width": 4, "proxy_url": "w" },
+        });
+        let embed = Embed::from_dict(&data).unwrap();
+        assert_eq!((embed.title.as_deref(), embed.colour), (Some("Test"), Some(Colour::from_rgb(0, 255, 0))));
+        assert_eq!((embed.provider.name.as_deref(), embed.video.width), (Some("p"), Some(4)));
+        assert_eq!(embed.type_, EmbedType::Rich);
+        assert!(embed.flags().content_inventory_entry);
+        let mut sent = data;
+        for received_only in ["provider", "video", "flags"] {
+            sent.as_object_mut().unwrap().remove(received_only);
+        }
+        assert_eq!(embed.to_dict(), sent);
+        assert_eq!(Embed::new().to_dict(), serde_json::json!({ "type": "rich" }));
     }
 }

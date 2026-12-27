@@ -7,6 +7,7 @@ use serde::Deserialize;
 
 use super::{MentionKind, Message, raw_mentions};
 use crate::attachment::Attachment;
+use crate::components::Component;
 use crate::embeds::Embed;
 use crate::enums::MessageType;
 use crate::flags::MessageFlags;
@@ -36,6 +37,9 @@ pub struct MessageSnapshotData {
     /// The attachments of the forwarded message.
     #[serde(default, deserialize_with = "internal::lenient")]
     pub attachments: Vec<Attachment>,
+    /// The components of the forwarded message.
+    #[serde(default, deserialize_with = "internal::lenient")]
+    pub components: Vec<Component>,
     /// When the forwarded message was created.
     #[serde(rename = "timestamp")]
     pub created_at: DateTime,

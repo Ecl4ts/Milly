@@ -31,6 +31,7 @@ use self::reference::ReferenceData;
 use self::snapshot::SnapshotPayload;
 use crate::attachment::Attachment;
 use crate::channel::MessageableChannel;
+use crate::components::Component;
 use crate::embeds::Embed;
 use crate::enums::MessageType;
 use crate::flags::MessageFlags;
@@ -68,6 +69,8 @@ pub struct MessageData {
     pub embeds: Vec<Embed>,
     /// The files attached to the message.
     pub attachments: Vec<Attachment>,
+    /// The buttons, menus and other components in the message.
+    pub components: Vec<Component>,
     /// Whether the message was read aloud.
     pub tts: bool,
     /// Whether the message is pinned.
@@ -182,6 +185,8 @@ struct MessagePayload {
     embeds: Vec<Embed>,
     #[serde(default, deserialize_with = "internal::lenient")]
     attachments: Vec<Attachment>,
+    #[serde(default, deserialize_with = "internal::lenient")]
+    components: Vec<Component>,
     #[serde(default, deserialize_with = "internal::nullable")]
     tts: bool,
     #[serde(default, deserialize_with = "internal::nullable")]
@@ -291,6 +296,7 @@ impl From<MessagePayload> for MessageData {
             type_: payload.type_,
             embeds: payload.embeds,
             attachments: payload.attachments,
+            components: payload.components,
             tts: payload.tts,
             pinned: payload.pinned,
             mention_everyone: payload.mention_everyone,
@@ -326,6 +332,9 @@ impl MessageData {
         for attachment in &mut self.attachments {
             attachment.http = (&state.http).into();
         }
+        for component in &mut self.components {
+            component.connect(&state.http);
+        }
         let Some(extras) = &mut self.extras else { return };
         if let Some(application) = &mut extras.application {
             application.http = (&state.http).into();
@@ -336,6 +345,9 @@ impl MessageData {
         for snapshot in extras.snapshots.iter_mut().filter_map(Arc::get_mut) {
             for attachment in &mut snapshot.attachments {
                 attachment.http = (&state.http).into();
+            }
+            for component in &mut snapshot.components {
+                component.connect(&state.http);
             }
         }
     }

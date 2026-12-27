@@ -10,7 +10,7 @@ use crate::message::{Message, MessageData};
 use crate::state::State;
 use crate::threads::Thread;
 use crate::user::{self, ClientUser};
-use crate::utils::{DateTime, snowflake_time, time_snowflake};
+use crate::utils::{AsyncIterator, DateTime, snowflake_time, time_snowflake};
 
 /// Anything with an ID. Plain `u64` IDs count too.
 pub trait Snowflake {
@@ -158,6 +158,201 @@ pub trait Messageable {
         let mut request = SendMessage::new(self.message_target());
         request.params.set_content(content);
         request
+    }
+
+    /// Shows that the bot is typing.
+    ///
+    /// Awaiting it shows the indicator for 10 seconds or until a message is sent. It stays for as long as
+    /// the returned [`TypingGuard`] is kept, like `async with` in discord.py:
+    ///
+    /// ```no_run
+    /// # use discord::prelude::*;
+    /// # async fn expensive_computation() {}
+    /// # async fn f(channel: discord::TextChannel) -> discord::Result<()> {
+    /// let typing = channel.typing().await?;
+    /// expensive_computation().await;
+    /// drop(typing);
+    /// channel.send("Done!").await?;
+    /// # Ok(()) }
+    /// ```
+    fn typing(&self) -> Typing {
+        Typing::new(self.message_target())
+    }
+
+    /// Fetches one message. Needs the `read_message_history` permission.
+    fn fetch_message(&self, id: u64) -> FetchMessage {
+        FetchMessage::new(self.message_target(), id)
+    }
+
+    /// Goes through the messages of the channel, the newest first. Needs the `read_message_history`
+    /// permission.
+    ///
+    /// ```no_run
+    /// # use discord::prelude::*;
+    /// # async fn f(channel: discord::TextChannel) -> discord::Result<()> {
+    /// let messages = channel.history().limit(123).await?;
+    ///
+    /// // Or one by one, without keeping them all in memory:
+    /// let mut history = channel.history().limit(None).stream();
+    /// while let Some(message) = history.next().await {
+    ///     println!("{}", message?.content);
+    /// }
+    /// # Ok(()) }
+    /// ```
+    fn history(&self) -> History {
+        History::new(self.message_target())
+    }
+
+    /// Goes through the pinned messages, the most recently pinned first. Needs the `view_channel` and
+    /// `read_message_history` permissions.
+    ///
+    /// Their `Message.pinned_at` is set. Reactions are missing, because Discord does not
+    /// send them here.
+    fn pins(&self) -> Pins {
+        Pins::new(self.message_target())
+    }
+}
+
+builder! {
+    /// The request made by [`Messageable::typing`].
+    pub struct Typing => TypingGuard { [target: MessageTarget] }
+}
+
+/// Keeps showing that the bot is typing, until it is dropped.
+#[derive(Debug)]
+pub struct TypingGuard(tokio::task::JoinHandle<()>);
+
+impl Drop for TypingGuard {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+impl Typing {
+    async fn run(self) -> Result<TypingGuard> {
+        let channel = self.target.channel().await?;
+        let send = async move |channel: &MessageableChannel| {
+            let route = route!(POST "/channels/{channel_id}/typing", channel_id = channel.id);
+            channel.state().http.execute(route).await
+        };
+        send(&channel).await?;
+        Ok(TypingGuard(tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                if send(&channel).await.is_err() {
+                    return;
+                }
+            }
+        })))
+    }
+}
+
+builder! {
+    /// The request made by [`Messageable::fetch_message`].
+    pub struct FetchMessage => Message { [target: MessageTarget, message_id: u64] }
+}
+
+impl FetchMessage {
+    async fn run(self) -> Result<Message> {
+        let channel = self.target.channel().await?;
+        let state = channel.state().clone();
+        let route = route!(GET "/channels/{channel_id}/messages/{message_id}",
+            channel_id = channel.id, message_id = self.message_id);
+        let data: MessageData = state.http.request(route).await?;
+        Ok(Message::new(&state, channel, data.into()))
+    }
+}
+
+builder! {
+    /// The request made by [`Messageable::history`].
+    pub struct History => stream Message { [target: MessageTarget]
+        /// How many messages to fetch, 100 by default. `None` fetches all of them, which can take long.
+        limit: [nullable] u32,
+        /// Only fetches messages before this message or time.
+        before: [into] SnowflakeTime,
+        /// Only fetches messages after this message or time.
+        after: [into] SnowflakeTime,
+        /// Fetches the messages around this message or time. The limit can be at most 101 then.
+        around: [into] SnowflakeTime,
+        /// Whether to start with the oldest message. By default only if `after` is set.
+        oldest_first: [set] bool,
+    }
+}
+
+impl History {
+    /// Fetches the messages page by page, when they are needed.
+    pub fn stream(self) -> AsyncIterator<Message> {
+        AsyncIterator::later(async move {
+            let limit = self.limit.unwrap_or(Some(100));
+            let channel = self.target.channel().await?;
+            Ok(crate::channel_requests::history(
+                channel,
+                limit,
+                self.before,
+                self.after,
+                self.around,
+                self.oldest_first,
+            ))
+        })
+    }
+}
+
+builder! {
+    /// The request made by [`Messageable::pins`].
+    pub struct Pins => stream Message { [target: MessageTarget]
+        /// How many messages to fetch, 50 by default. `None` fetches all of them.
+        limit: [nullable] u32,
+        /// Only fetches messages that were pinned before this time. A model stands for the time when it was
+        /// created.
+        before: [into] SnowflakeTime,
+        /// Whether to turn around the order inside each page of 50 messages, as discord.py does.
+        oldest_first: [set] bool,
+    }
+}
+
+impl Pins {
+    /// Fetches the messages page by page, when they are needed.
+    pub fn stream(self) -> AsyncIterator<Message> {
+        #[derive(serde::Deserialize)]
+        struct Pin {
+            pinned_at: DateTime,
+            message: MessageData,
+        }
+        #[derive(serde::Deserialize)]
+        struct Page {
+            #[serde(deserialize_with = "crate::internal::lenient")]
+            items: Vec<Pin>,
+            #[serde(default)]
+            has_more: bool,
+        }
+        let (limit, reverse) = (self.limit.unwrap_or(Some(50)), self.oldest_first.unwrap_or(false));
+        let before = self.before.map(SnowflakeTime::to_time);
+        AsyncIterator::later(async move {
+            let channel = self.target.channel().await?;
+            Ok(AsyncIterator::pages((before, limit), move |(before, limit)| {
+                let channel = channel.clone();
+                async move {
+                    let retrieve = limit.map_or(50, |limit| limit.min(50));
+                    if retrieve == 0 {
+                        return Ok((Vec::new(), None));
+                    }
+                    let route = route!(GET "/channels/{channel_id}/messages/pins", channel_id = channel.id);
+                    let before = before.map(|time| time.to_rfc3339());
+                    let request = route.query("limit", retrieve).opt_query("before", before);
+                    let mut page: Page = channel.state().http.request(request).await?;
+                    let limit = limit.map(|limit| limit.saturating_sub(page.items.len() as u32));
+                    let next = page.items.last().filter(|_| page.has_more).map(|pin| (Some(pin.pinned_at), limit));
+                    if reverse {
+                        page.items.reverse();
+                    }
+                    let messages = page.items.into_iter().map(|Pin { pinned_at, mut message }| {
+                        message.extras_mut().pinned_at = Some(pinned_at);
+                        Message::new(channel.state(), channel.clone(), message.into())
+                    });
+                    Ok((messages.collect(), next))
+                }
+            }))
+        })
     }
 }
 

@@ -5,7 +5,8 @@ use std::fmt;
 use crate::errors::{Error, Result};
 
 /// A colour, used by roles and embeds.
-#[derive(Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(transparent)]
 pub struct Colour {
     /// The raw integer, `0xRRGGBB`.
     pub value: u32,

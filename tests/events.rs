@@ -371,13 +371,14 @@ async fn stage_scheduled_event_and_voice_events() {
     guild["channels"].as_array_mut().unwrap().push(data::channel(4300, "stage", 13));
     guild["channels"][2]["topic"] = json!("Talks");
     let mut world = world(vec![guild]).await;
+    let guild: Guild = world.guild();
     let stage = |topic: &str| {
         in_guild(json!({ "id": "91", "channel_id": "4300", "topic": topic, "privacy_level": 2 }))
     };
     let made: StageInstance =
         world.event::<events::StageInstanceCreate>("STAGE_INSTANCE_CREATE", stage("news")).await;
     assert_eq!((made.id, &*made.topic, &made.guild), (91, "news", &world.guild()));
-    assert_eq!(world.guild().stage_instances(), [made]);
+    assert_eq!(guild.stage_instances(), [made]);
     assert_eq!(world.guild().get_stage_instance(91).unwrap().topic, "news");
     assert_eq!(world.bot.get_stage_instance(4300).unwrap().topic, "news", "found by the channel's ID");
     assert!(world.bot.get_stage_instance(CHANNEL_ID).is_none());
@@ -475,6 +476,7 @@ async fn stage_scheduled_event_and_voice_events() {
 #[tokio::test]
 async fn soundboard_and_shop_events() {
     let mut world = world(vec![data::guild()]).await;
+    let guild: Guild = world.guild();
     let sound = |name: &str| {
         in_guild(json!({ "sound_id": "101", "name": name, "volume": 0.5, "emoji_id": null,
             "emoji_name": null, "available": true }))
@@ -493,14 +495,14 @@ async fn soundboard_and_shop_events() {
     world.gateway.event("GUILD_SOUNDBOARD_SOUND_UPDATE", unknown.clone()).await;
     let one = update(&mut world, "GUILD_SOUNDBOARD_SOUND_UPDATE", sound("moo")).await;
     assert_eq!(one, ("quack".to_owned(), "moo".to_owned()));
-    assert_eq!(world.guild().soundboard_sounds()[0].user().unwrap().name, "bob", "the uploader is kept");
+    assert_eq!(guild.soundboard_sounds()[0].user().unwrap().name, "bob", "the uploader is kept");
     let many = in_guild(json!({ "soundboard_sounds": [unknown.clone(), sound("oink")] }));
     let many = update(&mut world, "GUILD_SOUNDBOARD_SOUNDS_UPDATE", many).await;
     assert_eq!(many, ("moo".to_owned(), "oink".to_owned()));
     world.gateway.event("GUILD_SOUNDBOARD_SOUND_DELETE", unknown).await;
     let gone = in_guild(json!({ "sound_id": "101" }));
     let gone = world.event::<events::SoundboardSoundDelete>("GUILD_SOUNDBOARD_SOUND_DELETE", gone).await;
-    assert_eq!((gone.id, world.guild().soundboard_sounds().len()), (101, 0));
+    assert_eq!((gone.id, guild.soundboard_sounds().len()), (101, 0));
 
     let entitlement = json!({ "id": "111", "sku_id": "112", "application_id": BOT_ID.to_string(),
         "user_id": USER_ID.to_string(), "type": 8, "deleted": false, "consumed": false });

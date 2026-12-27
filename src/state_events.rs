@@ -287,7 +287,7 @@ impl ConnectionState {
                 cached.type_ = new.type_;
             }
             take! {
-                "content" => content, "embeds" => embeds, "attachments" => attachments, "tts" => tts,
+                "content" => content, "embeds" => embeds, "attachments" => attachments, "components" => components, "tts" => tts,
                 "pinned" => pinned, "mention_everyone" => mention_everyone, "flags" => flags,
                 "edited_timestamp" => edited_timestamp, "application_id" => application_id, "nonce" => nonce,
                 "mentions" => mentions, "mention_roles" => mention_roles,
