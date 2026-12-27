@@ -6,7 +6,230 @@
 # reason = "Why the Python name cannot be used in Rust."
 # test = "tests/example.rs::test_name"   # optional, otherwise it is found
 
-[renamed]
+[renamed."discord.ext.commands.ObjectConverter"]
+rust = "discord::Object"
+reason = "A Rust parameter names the type it receives, so `Object` implements `Converter` itself and no second class is needed."
+test = "tests/converters.rs::users_members_and_roles_are_found_by_id_mention_and_name"
+
+[renamed."discord.ext.commands.ObjectConverter.convert"]
+rust = "discord::ext::commands::Converter::convert"
+reason = "`Object` implements `Converter` itself."
+test = "tests/converters.rs::users_members_and_roles_are_found_by_id_mention_and_name"
+
+[renamed."discord.ext.commands.MemberConverter"]
+rust = "discord::Member"
+reason = "A Rust parameter names the type it receives, so `Member` implements `Converter` itself and no second class is needed."
+test = "tests/converters.rs::users_members_and_roles_are_found_by_id_mention_and_name"
+
+[renamed."discord.ext.commands.MemberConverter.convert"]
+rust = "discord::ext::commands::Converter::convert"
+reason = "`Member` implements `Converter` itself."
+test = "tests/converters.rs::users_members_and_roles_are_found_by_id_mention_and_name"
+
+[renamed."discord.ext.commands.UserConverter"]
+rust = "discord::User"
+reason = "A Rust parameter names the type it receives, so `User` implements `Converter` itself and no second class is needed."
+test = "tests/converters.rs::users_members_and_roles_are_found_by_id_mention_and_name"
+
+[renamed."discord.ext.commands.UserConverter.convert"]
+rust = "discord::ext::commands::Converter::convert"
+reason = "`User` implements `Converter` itself."
+test = "tests/converters.rs::users_members_and_roles_are_found_by_id_mention_and_name"
+
+[renamed."discord.ext.commands.RoleConverter"]
+rust = "discord::Role"
+reason = "A Rust parameter names the type it receives, so `Role` implements `Converter` itself and no second class is needed."
+test = "tests/converters.rs::users_members_and_roles_are_found_by_id_mention_and_name"
+
+[renamed."discord.ext.commands.RoleConverter.convert"]
+rust = "discord::ext::commands::Converter::convert"
+reason = "`Role` implements `Converter` itself."
+test = "tests/converters.rs::users_members_and_roles_are_found_by_id_mention_and_name"
+
+[renamed."discord.ext.commands.MessageConverter"]
+rust = "discord::Message"
+reason = "A Rust parameter names the type it receives, so `Message` implements `Converter` itself and no second class is needed."
+test = "tests/converters.rs::messages_are_found_by_id_and_link"
+
+[renamed."discord.ext.commands.MessageConverter.convert"]
+rust = "discord::ext::commands::Converter::convert"
+reason = "`Message` implements `Converter` itself."
+test = "tests/converters.rs::messages_are_found_by_id_and_link"
+
+[renamed."discord.ext.commands.PartialMessageConverter"]
+rust = "discord::PartialMessage"
+reason = "A Rust parameter names the type it receives, so `PartialMessage` implements `Converter` itself and no second class is needed."
+test = "tests/converters.rs::messages_are_found_by_id_and_link"
+
+[renamed."discord.ext.commands.PartialMessageConverter.convert"]
+rust = "discord::ext::commands::Converter::convert"
+reason = "`PartialMessage` implements `Converter` itself."
+test = "tests/converters.rs::messages_are_found_by_id_and_link"
+
+[renamed."discord.ext.commands.GuildChannelConverter"]
+rust = "discord::GuildChannel"
+reason = "A Rust parameter names the type it receives, so `GuildChannel` implements `Converter` itself and no second class is needed."
+test = "tests/converters.rs::channels_threads_and_guilds_are_found_by_id_mention_link_and_name"
+
+[renamed."discord.ext.commands.GuildChannelConverter.convert"]
+rust = "discord::ext::commands::Converter::convert"
+reason = "`GuildChannel` implements `Converter` itself."
+test = "tests/converters.rs::channels_threads_and_guilds_are_found_by_id_mention_link_and_name"
+
+[renamed."discord.ext.commands.TextChannelConverter"]
+rust = "discord::TextChannel"
+reason = "A Rust parameter names the type it receives, so `TextChannel` implements `Converter` itself and no second class is needed."
+test = "tests/converters.rs::channels_threads_and_guilds_are_found_by_id_mention_link_and_name"
+
+[renamed."discord.ext.commands.TextChannelConverter.convert"]
+rust = "discord::ext::commands::Converter::convert"
+reason = "`TextChannel` implements `Converter` itself."
+test = "tests/converters.rs::channels_threads_and_guilds_are_found_by_id_mention_link_and_name"
+
+[renamed."discord.ext.commands.VoiceChannelConverter"]
+rust = "discord::VoiceChannel"
+reason = "A Rust parameter names the type it receives, so `VoiceChannel` implements `Converter` itself and no second class is needed."
+test = "tests/converters.rs::channels_threads_and_guilds_are_found_by_id_mention_link_and_name"
+
+[renamed."discord.ext.commands.VoiceChannelConverter.convert"]
+rust = "discord::ext::commands::Converter::convert"
+reason = "`VoiceChannel` implements `Converter` itself."
+test = "tests/converters.rs::channels_threads_and_guilds_are_found_by_id_mention_link_and_name"
+
+[renamed."discord.ext.commands.StageChannelConverter"]
+rust = "discord::StageChannel"
+reason = "A Rust parameter names the type it receives, so `StageChannel` implements `Converter` itself and no second class is needed."
+test = "tests/converters.rs::channels_threads_and_guilds_are_found_by_id_mention_link_and_name"
+
+[renamed."discord.ext.commands.StageChannelConverter.convert"]
+rust = "discord::ext::commands::Converter::convert"
+reason = "`StageChannel` implements `Converter` itself."
+test = "tests/converters.rs::channels_threads_and_guilds_are_found_by_id_mention_link_and_name"
+
+[renamed."discord.ext.commands.CategoryChannelConverter"]
+rust = "discord::CategoryChannel"
+reason = "A Rust parameter names the type it receives, so `CategoryChannel` implements `Converter` itself and no second class is needed."
+test = "tests/converters.rs::channels_threads_and_guilds_are_found_by_id_mention_link_and_name"
+
+[renamed."discord.ext.commands.CategoryChannelConverter.convert"]
+rust = "discord::ext::commands::Converter::convert"
+reason = "`CategoryChannel` implements `Converter` itself."
+test = "tests/converters.rs::channels_threads_and_guilds_are_found_by_id_mention_link_and_name"
+
+[renamed."discord.ext.commands.ForumChannelConverter"]
+rust = "discord::ForumChannel"
+reason = "A Rust parameter names the type it receives, so `ForumChannel` implements `Converter` itself and no second class is needed."
+test = "tests/converters.rs::channels_threads_and_guilds_are_found_by_id_mention_link_and_name"
+
+[renamed."discord.ext.commands.ForumChannelConverter.convert"]
+rust = "discord::ext::commands::Converter::convert"
+reason = "`ForumChannel` implements `Converter` itself."
+test = "tests/converters.rs::channels_threads_and_guilds_are_found_by_id_mention_link_and_name"
+
+[renamed."discord.ext.commands.ThreadConverter"]
+rust = "discord::Thread"
+reason = "A Rust parameter names the type it receives, so `Thread` implements `Converter` itself and no second class is needed."
+test = "tests/converters.rs::channels_threads_and_guilds_are_found_by_id_mention_link_and_name"
+
+[renamed."discord.ext.commands.ThreadConverter.convert"]
+rust = "discord::ext::commands::Converter::convert"
+reason = "`Thread` implements `Converter` itself."
+test = "tests/converters.rs::channels_threads_and_guilds_are_found_by_id_mention_link_and_name"
+
+[renamed."discord.ext.commands.GuildConverter"]
+rust = "discord::Guild"
+reason = "A Rust parameter names the type it receives, so `Guild` implements `Converter` itself and no second class is needed."
+test = "tests/converters.rs::channels_threads_and_guilds_are_found_by_id_mention_link_and_name"
+
+[renamed."discord.ext.commands.GuildConverter.convert"]
+rust = "discord::ext::commands::Converter::convert"
+reason = "`Guild` implements `Converter` itself."
+test = "tests/converters.rs::channels_threads_and_guilds_are_found_by_id_mention_link_and_name"
+
+[renamed."discord.ext.commands.InviteConverter"]
+rust = "discord::Invite"
+reason = "A Rust parameter names the type it receives, so `Invite` implements `Converter` itself and no second class is needed."
+test = "tests/converters.rs::guild_content_is_found_by_id_and_name"
+
+[renamed."discord.ext.commands.InviteConverter.convert"]
+rust = "discord::ext::commands::Converter::convert"
+reason = "`Invite` implements `Converter` itself."
+test = "tests/converters.rs::guild_content_is_found_by_id_and_name"
+
+[renamed."discord.ext.commands.EmojiConverter"]
+rust = "discord::Emoji"
+reason = "A Rust parameter names the type it receives, so `Emoji` implements `Converter` itself and no second class is needed."
+test = "tests/converters.rs::guild_content_is_found_by_id_and_name"
+
+[renamed."discord.ext.commands.EmojiConverter.convert"]
+rust = "discord::ext::commands::Converter::convert"
+reason = "`Emoji` implements `Converter` itself."
+test = "tests/converters.rs::guild_content_is_found_by_id_and_name"
+
+[renamed."discord.ext.commands.PartialEmojiConverter"]
+rust = "discord::PartialEmoji"
+reason = "A Rust parameter names the type it receives, so `PartialEmoji` implements `Converter` itself and no second class is needed."
+test = "tests/converters.rs::guild_content_is_found_by_id_and_name"
+
+[renamed."discord.ext.commands.PartialEmojiConverter.convert"]
+rust = "discord::ext::commands::Converter::convert"
+reason = "`PartialEmoji` implements `Converter` itself."
+test = "tests/converters.rs::guild_content_is_found_by_id_and_name"
+
+[renamed."discord.ext.commands.GuildStickerConverter"]
+rust = "discord::GuildSticker"
+reason = "A Rust parameter names the type it receives, so `GuildSticker` implements `Converter` itself and no second class is needed."
+test = "tests/converters.rs::guild_content_is_found_by_id_and_name"
+
+[renamed."discord.ext.commands.GuildStickerConverter.convert"]
+rust = "discord::ext::commands::Converter::convert"
+reason = "`GuildSticker` implements `Converter` itself."
+test = "tests/converters.rs::guild_content_is_found_by_id_and_name"
+
+[renamed."discord.ext.commands.ScheduledEventConverter"]
+rust = "discord::ScheduledEvent"
+reason = "A Rust parameter names the type it receives, so `ScheduledEvent` implements `Converter` itself and no second class is needed."
+test = "tests/converters.rs::guild_content_is_found_by_id_and_name"
+
+[renamed."discord.ext.commands.ScheduledEventConverter.convert"]
+rust = "discord::ext::commands::Converter::convert"
+reason = "`ScheduledEvent` implements `Converter` itself."
+test = "tests/converters.rs::guild_content_is_found_by_id_and_name"
+
+[renamed."discord.ext.commands.SoundboardSoundConverter"]
+rust = "discord::SoundboardSound"
+reason = "A Rust parameter names the type it receives, so `SoundboardSound` implements `Converter` itself and no second class is needed."
+test = "tests/converters.rs::guild_content_is_found_by_id_and_name"
+
+[renamed."discord.ext.commands.SoundboardSoundConverter.convert"]
+rust = "discord::ext::commands::Converter::convert"
+reason = "`SoundboardSound` implements `Converter` itself."
+test = "tests/converters.rs::guild_content_is_found_by_id_and_name"
+
+[renamed."discord.ext.commands.ColourConverter"]
+rust = "discord::Colour"
+reason = "A Rust parameter names the type it receives, so `Colour` implements `Converter` itself and no second class is needed."
+test = "tests/converters.rs::plain_values_are_converted_and_checked"
+
+[renamed."discord.ext.commands.ColourConverter.convert"]
+rust = "discord::ext::commands::Converter::convert"
+reason = "`Colour` implements `Converter` itself."
+test = "tests/converters.rs::plain_values_are_converted_and_checked"
+
+[renamed."discord.ext.commands.ColorConverter"]
+rust = "discord::Color"
+reason = "A Rust parameter names the type it receives, so `Color` implements `Converter` itself and no second class is needed."
+test = "tests/converters.rs::plain_values_are_converted_and_checked"
+
+[renamed."discord.ext.commands.GameConverter"]
+rust = "discord::Game"
+reason = "A Rust parameter names the type it receives, so `Game` implements `Converter` itself and no second class is needed."
+test = "tests/converters.rs::plain_values_are_converted_and_checked"
+
+[renamed."discord.ext.commands.GameConverter.convert"]
+rust = "discord::ext::commands::Converter::convert"
+reason = "`Game` implements `Converter` itself."
+test = "tests/converters.rs::plain_values_are_converted_and_checked"
 
 [tests]
 # "discord.Example.name" = "tests/example.rs::test_name"

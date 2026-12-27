@@ -156,7 +156,9 @@ pub use widget::*;
 pub mod __private {
     pub use crate::ext::commands::cog::CogDefinition;
     pub use crate::ext::commands::converter::CommandParameter;
+    pub use crate::ext::commands::converter::{bad_literal, bad_union};
     pub use crate::ext::commands::core::Arguments;
+    pub use crate::ext::commands::flags::{Flag, FlagOptions, convert_flags, default_flags, flag_value};
     pub use crate::registry::*;
     pub use crate::ui::{FromItem, ItemDef, ViewCore, ViewState};
     pub use inventory;

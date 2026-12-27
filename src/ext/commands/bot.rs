@@ -9,8 +9,9 @@ use std::sync::Arc;
 use super::checks::{Async_, Check, IntoCheck, Sync_};
 use super::cog::{AnyCog, CheckKind, Cog, Cogs};
 use super::context::Context;
-use super::core::{CommandTable, GroupMixin, Hook};
+use super::core::{Command, CommandTable, GroupMixin, Hook};
 use super::errors::{CheckFailure, CommandError, ExtensionError};
+use super::help::{AnyHelpCommand, DefaultHelpCommand, IntoHelpCommand};
 use super::view::StringView;
 use crate::abc::Snowflake;
 use crate::client::Client;
@@ -178,6 +179,9 @@ pub(crate) struct BotInner {
     listeners: Mutex<Vec<(ListenerId, &'static str)>>,
     /// Problems from registering commands, reported when the bot starts.
     pub(crate) startup_error: Mutex<Option<Error>>,
+    /// Registered commands whose name was taken, most likely by the default help command.
+    pub(crate) clashes: Mutex<Vec<(Command, Error)>>,
+    pub(crate) help_command: RwLock<Option<AnyHelpCommand>>,
 }
 
 /// A client with commands. Cloning it is cheap, and clones are the same bot.
@@ -239,6 +243,21 @@ macro_rules! bot_options {
             #[must_use]
             pub fn owner_ids(self, ids: impl IntoIterator<Item = u64>) -> Self {
                 self.setting(|settings| settings.owner_ids = ids.into_iter().collect())
+            }
+
+            /// The help command. The default is [`DefaultHelpCommand`]; `None` means no help command.
+            ///
+            /// If you have a command called `help` of your own, set this to `None`.
+            #[must_use]
+            pub fn help_command(self, help_command: impl IntoHelpCommand) -> Self {
+                if let Err(error) = self.set_help_command(help_command) {
+                    self.fail_startup(error);
+                }
+                let clashes = std::mem::take(&mut *self.inner.clashes.lock());
+                for (command, _) in clashes {
+                    self.add_registered(command);
+                }
+                self
             }
 
             /// A description, shown at the top of the default help command.
@@ -307,12 +326,22 @@ impl Bot {
             extensions: RwLock::default(),
             listeners: Mutex::default(),
             startup_error: Mutex::default(),
+            clashes: Mutex::default(),
+            help_command: RwLock::default(),
         });
         let inner = client.state.bot.get_or_init(|| inner).clone();
         let bot = Self { client, inner };
         bot.state.dispatcher.set_event("message", default_on_message());
         bot.state.dispatcher.set_event("command_error", default_on_command_error());
-        bot
+        bot.help_command(DefaultHelpCommand::new())
+    }
+
+    /// Adds a command that registered itself. A clash is only an error if it is still there when the
+    /// bot starts, because the help command can be replaced after `Bot::new`.
+    pub(crate) fn add_registered(&self, command: Command) {
+        if let Err(error) = self.add_command(command.clone()) {
+            self.inner.clashes.lock().push((command, error));
+        }
     }
 
     pub(crate) fn fail_startup(&self, error: Error) {
@@ -322,6 +351,9 @@ impl Bot {
     /// Checks the options before the bot logs in.
     pub(crate) fn before_start(&self) -> Result<()> {
         if let Some(error) = self.inner.startup_error.lock().take() {
+            return Err(error);
+        }
+        if let Some((_, error)) = self.inner.clashes.lock().pop() {
             return Err(error);
         }
         let settings = self.inner.settings.read();
@@ -585,6 +617,9 @@ impl Bot {
     /// Removes a cog with its commands and listeners, and calls its `cog_unload`.
     pub async fn remove_cog(&self, name: &str) -> Option<AnyCog> {
         let cog = self.inner.cogs.write().remove(name)?;
+        if let Some(help) = self.get_help_command().filter(|help| help.cog().as_ref() == Some(&cog)) {
+            help.set_cog(None);
+        }
         cog.eject(self).await;
         Some(cog)
     }

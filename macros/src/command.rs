@@ -137,13 +137,7 @@ fn parameter(param: &Param, is_last: bool) -> Result<TokenStream> {
                     continue;
                 }
                 let shown = displayed(&expr);
-                let value = match &expr {
-                    Expr::Closure(closure) => quote_spanned!(expr.span()=> #closure),
-                    Expr::Lit(ExprLit { lit: Lit::Str(text), .. }) => {
-                        quote_spanned!(expr.span()=> |_| -> #ty { ::core::convert::Into::into(#text) })
-                    }
-                    other => quote_spanned!(expr.span()=> |_| -> #ty { #other }),
-                };
+                let value = crate::derives::default_value(&expr, ty);
                 out.extend(quote!(.default::<#ty>(#value, #shown)));
             }
             "describe" | "rename" | "displayed_default" => {

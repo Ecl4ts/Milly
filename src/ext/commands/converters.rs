@@ -7,7 +7,7 @@ use std::fmt;
 use std::ops::Deref;
 
 use super::context::Context;
-use super::converter::{Converter, ParameterType, run_converter};
+use super::converter::{Converter, ParameterType, run_converters};
 use super::errors::{BadArgument, CheckFailure};
 use crate::abc::{self, Messageable as _, Snowflake as _};
 use crate::errors::{Error, Result};
@@ -598,7 +598,7 @@ impl<T, const MIN: i64, const MAX: i64> Deref for Range<T, MIN, MAX> {
 impl<T: RangeValue, const MIN: i64, const MAX: i64> Converter for Range<T, MIN, MAX> {
     async fn convert(ctx: &Context, argument: &str) -> Result<Self> {
         const { assert!(MIN <= MAX, "the minimum of a `Range` cannot be larger than the maximum") }
-        let value: T = run_converter(ctx, argument).await?;
+        let value: T = run_converters(ctx, argument).await?;
         if value.is_within(MIN, MAX) {
             return Ok(Self(value));
         }

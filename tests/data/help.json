@@ -1,0 +1,94 @@
+{
+ "DefaultHelpCommand": [
+  [
+   "!help",
+   "```\nA bot for tests.\n\nZoo:\n  feed Feeds an animal.\n​No Category:\n  bare \n  help Shows this message\n  tree Works with trees.\n\nType !help command for more info on a command.\nYou can also type !help category for more info on a category.\n```"
+  ],
+  [
+   "!help feed",
+   "```\n![feed|nourish]\n\nFeeds an animal.\n\nDo not feed the staff.\n\nArguments:\n  animal Who is hungry\n  amount How much (default: 1)\n```"
+  ],
+  [
+   "!help tree",
+   "```\n![tree|t]\n\nWorks with trees.\n\nCommands:\n  cut   Cuts a tree.\n  plant Plants a tree with a rather long description that does not fit on a s...\n\nType !help command for more info on a command.\nYou can also type !help category for more info on a category.\n```"
+  ],
+  [
+   "!help tree plant",
+   "```\n!plant\n\nPlants a tree with a rather long description that does not fit on a single line of the page at all.\n\nArguments:\n  kind No description given\n```"
+  ],
+  [
+   "!help Zoo",
+   "```\nAnimals and their food.\n\nCommands:\n  feed Feeds an animal.\n\nType !help command for more info on a command.\nYou can also type !help category for more info on a category.\n```"
+  ],
+  [
+   "!help nope",
+   "No command called \"nope\" found."
+  ],
+  [
+   "!help tree nope",
+   "Command \"tree\" has no subcommand named nope"
+  ],
+  [
+   "!help feed x",
+   "Command \"feed\" has no subcommands."
+  ],
+  [
+   "!help @everyone",
+   "No command called \"@​everyone\" found."
+  ],
+  [
+   "!help secret",
+   "```\n!secret\n\nNobody sees this.\n\n```"
+  ],
+  [
+   "!help forbidden",
+   "```\n!forbidden\n\nNot for you.\n\n```"
+  ]
+ ],
+ "MinimalHelpCommand": [
+  [
+   "!help",
+   "A bot for tests.\n\nUse `!help [command]` for more info on a command.\nYou can also use `!help [category]` for more info on a category.\n\n__**Zoo**__\nfeed\n__**​No Category**__\nbare help tree"
+  ],
+  [
+   "!help feed",
+   "!feed <animal> [amount=1]\n**Aliases:** nourish\n\nFeeds an animal.\n\nDo not feed the staff.\n"
+  ],
+  [
+   "!help tree",
+   "!tree \n**Aliases:** t\n\nWorks with trees.\n\nUse `!help [command]` for more info on a command.\nYou can also use `!help [category]` for more info on a category.\n\n**Commands**\n!tree cut – Cuts a tree.\n!tree plant – Plants a tree with a rather long description that does not fit on a single line of the page at all."
+  ],
+  [
+   "!help tree plant",
+   "!tree plant <kind>\n\nPlants a tree with a rather long description that does not fit on a single line of the page at all.\n"
+  ],
+  [
+   "!help Zoo",
+   "A bot for tests.\n\nUse `!help [command]` for more info on a command.\nYou can also use `!help [category]` for more info on a category.\n\nAnimals and their food.\n\n**Zoo Commands**\n!feed – Feeds an animal."
+  ],
+  [
+   "!help nope",
+   "No command called \"nope\" found."
+  ],
+  [
+   "!help tree nope",
+   "Command \"tree\" has no subcommand named nope"
+  ],
+  [
+   "!help feed x",
+   "Command \"feed\" has no subcommands."
+  ],
+  [
+   "!help @everyone",
+   "No command called \"@​everyone\" found."
+  ],
+  [
+   "!help secret",
+   "!secret \n\nNobody sees this.\n"
+  ],
+  [
+   "!help forbidden",
+   "!forbidden \n\nNot for you.\n"
+  ]
+ ]
+}

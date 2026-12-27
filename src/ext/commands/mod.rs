@@ -9,6 +9,8 @@ pub mod converters;
 pub mod cooldowns;
 pub mod core;
 pub mod errors;
+pub mod flags;
+pub mod help;
 pub mod parameters;
 pub mod view;
 
@@ -20,13 +22,13 @@ pub use checks::{
 };
 pub use cog::{AnyCog, Cog};
 pub use context::{Context, Reinvoke};
-pub use converter::{Converter, Greedy, ParameterType};
+pub use converter::{Converter, Greedy, ParameterType, run_converters};
 pub use converters::{Range, RangeValue, Timestamp, clean_content};
 pub use cooldowns::{BucketType, ConcurrencySlot, Cooldown, CooldownMapping, MaxConcurrency};
 pub use core::{Command, Group, GroupMixin, IntoArguments, IntoCommand};
 pub use discordpy_rs_macros::{
-    commands_after_invoke as after_invoke, commands_before_invoke as before_invoke,
-    commands_bot_has_any_role as bot_has_any_role,
+    FlagConverter, Literal, Union, commands_after_invoke as after_invoke,
+    commands_before_invoke as before_invoke, commands_bot_has_any_role as bot_has_any_role,
     commands_bot_has_guild_permissions as bot_has_guild_permissions,
     commands_bot_has_permissions as bot_has_permissions, commands_bot_has_role as bot_has_role,
     commands_check as check, commands_check_any as check_any, commands_cog as cog,
@@ -39,5 +41,10 @@ pub use discordpy_rs_macros::{
     commands_teardown as teardown,
 };
 pub use errors::*;
+pub use flags::{Flag, FlagConverter, FlagValue};
+pub use help::{
+    AnyHelpCommand, BaseHelpCommand, BotMapping, DefaultHelpCommand, HelpCommand, HelpDestination,
+    HelpEntity, HelpParent, IntoHelpCommand, MinimalHelpCommand, Paginator,
+};
 pub use parameters::{Author, ContextDefault, CurrentChannel, CurrentGuild, Parameter, ParameterKind};
 pub use view::StringView;

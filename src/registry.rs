@@ -162,11 +162,10 @@ pub(crate) fn register_all(bot: &Bot) {
     register_events(bot, Target::Bot);
     for registration in inventory::iter::<Registration>().filter(|r| r.target == Target::Bot) {
         match &registration.item {
-            Item::Command(build, None) => {
-                if let Err(error) = finish(build()).and_then(|command| bot.add_command(command)) {
-                    bot.fail_startup(error);
-                }
-            }
+            Item::Command(build, None) => match finish(build()) {
+                Ok(command) => bot.add_registered(command),
+                Err(error) => bot.fail_startup(error),
+            },
             Item::Check(check, call_once) => bot.add_check(check(), *call_once),
             Item::BeforeInvoke(None, hook) => *bot.inner.before_invoke.write() = Some(hook()),
             Item::AfterInvoke(None, hook) => *bot.inner.after_invoke.write() = Some(hook()),

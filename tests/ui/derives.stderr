@@ -1,0 +1,89 @@
+error: each variant of a `Union` holds one type, like `Member(Member)`
+ --> tests/ui/derives.rs:6:5
+  |
+6 |     Nobody,
+  |     ^^^^^^
+
+error: a literal is a string, a whole number or a `bool`
+  --> tests/ui/derives.rs:11:15
+   |
+11 |     #[literal(1.5)]
+   |               ^^^
+
+error: flag name 'two words' cannot have spaces
+  --> tests/ui/derives.rs:17:19
+   |
+17 |     #[flag(name = "two words")]
+   |                   ^^^^^^^^^^^
+
+error: 'b' flag alias 'a' conflicts with previous flag or alias.
+  --> tests/ui/derives.rs:24:23
+   |
+24 |     #[flag(aliases = ["a"])]
+   |                       ^^^
+
+error: `flag` has no argument `nme`; expected one of `name`, `aliases`, `default`, `max_args`, `override_`, `description`, `positional`
+  --> tests/ui/derives.rs:30:12
+   |
+30 |     #[flag(nme = "x")]
+   |            ^^^
+
+error[E0277]: `NotAConverter` cannot be the type of a flag
+  --> tests/ui/derives.rs:38:8
+   |
+38 |     a: NotAConverter,
+   |        ^^^^^^^^^^^^^ unsupported flag type
+   |
+help: the trait `Converter` is not implemented for `NotAConverter`
+  --> tests/ui/derives.rs:34:1
+   |
+34 | struct NotAConverter;
+   | ^^^^^^^^^^^^^^^^^^^^
+   = note: implement `discord::commands::Converter` for it, or use `Option<T>`, `Vec<T>`, `Greedy<T>`, a tuple or a `HashMap` of types that do
+   = help: the following other types implement trait `Converter`:
+             CategoryChannel
+             Colour
+             ForumChannel
+             GuildSticker
+             PartialMessage
+             Size
+             SoundboardSound
+             Spaces
+           and $N others
+   = note: required for `NotAConverter` to implement `FlagValue`
+note: required by a bound in `discord::commands::flags::flag_value`
+  --> src/ext/commands/flags.rs
+   |
+   | pub async fn flag_value<T: FlagValue>(
+   |                            ^^^^^^^^^ required by this bound in `flag_value`
+
+error[E0277]: `NotAConverter` cannot be the type of a flag
+  --> tests/ui/derives.rs:38:8
+   |
+38 |     a: NotAConverter,
+   |        ^^^^^^^^^^^^^ unsupported flag type
+   |
+help: the trait `Converter` is not implemented for `NotAConverter`
+  --> tests/ui/derives.rs:34:1
+   |
+34 | struct NotAConverter;
+   | ^^^^^^^^^^^^^^^^^^^^
+   = note: implement `discord::commands::Converter` for it, or use `Option<T>`, `Vec<T>`, `Greedy<T>`, a tuple or a `HashMap` of types that do
+   = help: the following other types implement trait `Converter`:
+             CategoryChannel
+             Colour
+             ForumChannel
+             GuildSticker
+             PartialMessage
+             Size
+             SoundboardSound
+             Spaces
+           and $N others
+   = note: required for `NotAConverter` to implement `FlagValue`
+note: required by a bound in `Flag::new`
+  --> src/ext/commands/flags.rs
+   |
+   | impl Flag {
+   |     #[doc(hidden)]
+   |     pub fn new<T: FlagValue>(attribute: &'static str, name: &str, options: FlagOptions) -> Self {
+   |                   ^^^^^^^^^ required by this bound in `Flag::new`

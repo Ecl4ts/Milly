@@ -61,6 +61,8 @@ pub struct ParameterType {
     pub attachment: bool,
     /// The accepted values, if they are fixed, as help shows them.
     pub literals: Vec<String>,
+    /// The flags, if this is a [`FlagConverter`](super::FlagConverter).
+    pub flags: Option<&'static [super::Flag]>,
 }
 
 impl ParameterType {
@@ -73,13 +75,22 @@ impl ParameterType {
             variadic: false,
             attachment: false,
             literals: Vec::new(),
+            flags: None,
         }
     }
 }
 
 fn short_name<T>() -> &'static str {
     let name = std::any::type_name::<T>();
-    name.split('<').next().and_then(|n| n.rsplit("::").next()).unwrap_or(name)
+    match name.split('<').next().and_then(|n| n.rsplit("::").next()).unwrap_or(name) {
+        // These names end up in messages to the bot's users, so they are discord.py's.
+        "i8" | "i16" | "i32" | "i64" | "i128" | "isize" | "u8" | "u16" | "u32" | "u64" | "u128" | "usize" => {
+            "int"
+        }
+        "f32" | "f64" => "float",
+        "String" => "str",
+        name => name,
+    }
 }
 
 /// Types that can be parameters of a command.
@@ -96,16 +107,48 @@ pub trait CommandParameter: Sized + Send + Sync + 'static {
     -> impl Future<Output = Result<Self, CommandError>> + Send;
 }
 
-/// Runs a converter, turning foreign errors into the ones discord.py would raise.
-pub(crate) async fn run_converter<T: Converter>(ctx: &Context, argument: &str) -> Result<T, CommandError> {
+/// Converts text like the command framework does: an error that is not a [`CommandError`] becomes a
+/// [`CommandError::ConversionError`].
+pub async fn run_converters<T: Converter>(ctx: &Context, argument: &str) -> Result<T, CommandError> {
     T::convert(ctx, argument).await.map_err(to_command_error::<T>)
 }
 
-fn to_command_error<T: Converter>(error: Error) -> CommandError {
+pub(crate) fn to_command_error<T: Converter>(error: Error) -> CommandError {
     match error {
         Error::CommandError(error) => *error,
         original => CommandError::ConversionError { converter: short_name::<T>(), original: original.into() },
     }
+}
+
+fn current_parameter<T: Converter>(ctx: &Context) -> Parameter {
+    ctx.current_parameter().unwrap_or_else(|| Parameter::new::<T>("argument"))
+}
+
+/// The error of a `Union` when no type fits.
+#[doc(hidden)]
+pub fn bad_union<T: Converter>(
+    ctx: &Context,
+    converters: Vec<&'static str>,
+    errors: Vec<CommandError>,
+) -> Error {
+    CommandError::BadUnionArgument { param: current_parameter::<T>(ctx), converters, errors }.into()
+}
+
+/// The error of a `Literal` when no value fits.
+#[doc(hidden)]
+pub fn bad_literal<T: Converter>(
+    ctx: &Context,
+    literals: &[&str],
+    errors: Vec<CommandError>,
+    argument: &str,
+) -> Error {
+    CommandError::BadLiteralArgument {
+        param: current_parameter::<T>(ctx),
+        literals: literals.iter().map(|&literal| literal.to_owned()).collect(),
+        errors,
+        argument: argument.to_owned(),
+    }
+    .into()
 }
 
 /// Reads the text for a parameter. `None` at the end of the message.
@@ -140,7 +183,7 @@ impl<T: Converter> CommandParameter for T {
 
     async fn transform(ctx: &Context, param: &Parameter) -> Result<Self, CommandError> {
         if let Some(argument) = next_argument(ctx, param)? {
-            return run_converter(ctx, &argument).await;
+            return run_converters(ctx, &argument).await;
         }
         match T::construct_default(ctx).await {
             Some(value) => value.map_err(to_command_error::<T>),
@@ -158,7 +201,7 @@ impl<T: Converter> CommandParameter for Option<T> {
         let start = ctx.view().index;
         let error = match next_argument(ctx, param) {
             Ok(None) => return Ok(None),
-            Ok(Some(argument)) => match run_converter::<T>(ctx, &argument).await {
+            Ok(Some(argument)) => match run_converters::<T>(ctx, &argument).await {
                 Ok(value) => return Ok(Some(value)),
                 Err(error) => error,
             },
@@ -186,7 +229,7 @@ impl<T: Converter> CommandParameter for Vec<T> {
     async fn transform(ctx: &Context, param: &Parameter) -> Result<Self, CommandError> {
         let mut values = Vec::new();
         while let Some(argument) = next_argument(ctx, param)? {
-            values.push(run_converter(ctx, &argument).await?);
+            values.push(run_converters(ctx, &argument).await?);
         }
         Ok(values)
     }
@@ -234,7 +277,7 @@ impl<T: Converter> CommandParameter for Greedy<T> {
             let start = ctx.view().index;
             let value = match next_argument(ctx, param) {
                 Ok(None) => break,
-                Ok(Some(argument)) => run_converter(ctx, &argument).await,
+                Ok(Some(argument)) => run_converters(ctx, &argument).await,
                 Err(error) => Err(error),
             };
             match value {
@@ -307,19 +350,15 @@ impl Converter for bool {
 }
 
 macro_rules! numbers {
-    ($($t:ty => $name:literal),* $(,)?) => { $(
+    ($($t:ty),* $(,)?) => { $(
         impl Converter for $t {
             async fn convert(ctx: &Context, argument: &str) -> crate::Result<Self> {
                 argument.trim().parse().map_err(|_| {
                     let param = ctx.current_parameter().map(|p| p.displayed_name().to_owned()).unwrap_or_default();
-                    BadArgument::Message(format!(concat!("Converting to \"", $name, "\" failed for parameter \"{}\"."), param)).into()
+                    BadArgument::Message(format!("Converting to \"{}\" failed for parameter \"{param}\".", short_name::<$t>())).into()
                 })
             }
         }
     )* };
 }
-numbers!(
-    i8 => "int", i16 => "int", i32 => "int", i64 => "int", i128 => "int", isize => "int",
-    u8 => "int", u16 => "int", u32 => "int", u64 => "int", u128 => "int", usize => "int",
-    f32 => "float", f64 => "float",
-);
+numbers!(i8, i16, i32, i64, i128, isize, u8, u16, u32, u64, u128, usize, f32, f64);

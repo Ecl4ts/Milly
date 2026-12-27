@@ -1,4 +1,4 @@
-error: `command` has no argument `nme`; expected one of `name`, `aliases`, `help`
+error: `command` has no argument `nme`; expected one of `name`, `parent`, `aliases`, `help`, `brief`, `usage`, `description`, `extras`, `enabled`, `hidden`, `rest_is_raw`, `require_var_positional`, `ignore_extra`, `cooldown_after_parsing`
  --> tests/ui/unknown_argument.rs:3:16
   |
 3 | #[bot::command(nme = "x")]

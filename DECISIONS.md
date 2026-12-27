@@ -127,3 +127,20 @@ Where the port had to choose, and why. Newest sections last.
   debug log. A scheduled event update keeps the creator that is already known.
 - A view callback locks the state of its view, so two callbacks of one view do not run at once. `self.stop()` works
   inside one; waiting for the same view inside one would never end.
+
+## Prefix commands
+
+- **Converters:** the model is the converter. `member: Member` is what `MemberConverter` does, so there are no
+  `*Converter` classes. A type of your own implements `Converter`. `clean_content` and `Range` take their options as
+  const parameters, so the bounds of a `Range` are whole numbers.
+- `Greedy<T>` in a flag struct is `Tuple[T, ...]`. A `FlagConverter` is a struct, so its fields replace iteration.
+- **A command and its hooks always take `ctx`.** Methods of a cog that hook into it (`cog_check`, ...) may leave it out.
+- **Extensions** are modules with `#[commands::setup]`. A `#[bot::command]` in such a module is registered with the
+  bot from the start, because registration happens at link time. Commands that should come and go with the extension
+  belong in a cog that `setup` adds.
+- **Help:** Rust has no inheritance, so a custom help command names what it extends with `type Parent` and
+  `fn parent(&mut self)`, and every method it does not define comes from there. `super().x()` is
+  `MinimalHelpCommand::x(self, ..)`. `BaseHelpCommand` is Python's `HelpCommand` class; `HelpCommand` is the trait.
+  `filter_commands` takes `sort` but no key. `paginator.add_line(line)?.empty(true)` is `add_line(line, empty=True)`.
+- A command named `help` clashes with the built-in one only when the bot starts, so
+  `Bot::new(..).help_command(None)` still makes room for it.

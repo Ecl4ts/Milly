@@ -38,6 +38,14 @@ impl Arguments {
     }
 }
 
+/// What `ext.commands` makes of an error from the user's code.
+pub(crate) fn invoke_error(error: Error) -> CommandError {
+    match error {
+        Error::CommandError(error) => *error,
+        other => CommandError::CommandInvokeError { original: other.into() },
+    }
+}
+
 /// Arguments for [`Context::invoke`]: a tuple with one value for each parameter.
 pub trait IntoArguments {
     #[doc(hidden)]
@@ -249,6 +257,10 @@ impl Command {
         *self.0.cog.write() = Some(cog.downgrade());
     }
 
+    pub(crate) fn unset_cog(&self) {
+        *self.0.cog.write() = None;
+    }
+
     /// The name of the cog this command belongs to.
     pub fn cog_name(&self) -> Option<String> {
         self.cog().map(|cog| cog.qualified_name())
@@ -316,6 +328,10 @@ impl Command {
     #[doc(hidden)]
     pub fn set_error_handler(&self, handler: CommandErrorHandler) {
         *self.0.on_error.write() = Some(handler);
+    }
+
+    pub(crate) fn clear_error_handler(&self) {
+        *self.0.on_error.write() = None;
     }
 
     /// Whether the command has an error handler of its own.
@@ -492,10 +508,7 @@ impl Command {
     async fn call_injected(&self, ctx: &Context, slot: Option<ConcurrencySlot>) -> Result<()> {
         let result = self.call(ctx, ctx.take_arguments()).await.map_err(|error| {
             ctx.set_command_failed();
-            match error {
-                Error::CommandError(_) => error,
-                other => CommandError::CommandInvokeError { original: other.into() }.into(),
-            }
+            invoke_error(error).into()
         });
         drop(slot);
         self.call_after_hooks(ctx).await?;

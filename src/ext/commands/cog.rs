@@ -198,6 +198,8 @@ struct Inner {
     commands: Vec<Command>,
     listeners: Vec<(&'static str, Handler)>,
     listener_ids: Mutex<Vec<ListenerId>>,
+    /// The help command, if it was given to this cog. The bot owns it.
+    help_command: RwLock<Option<Command>>,
 }
 
 /// A cog that was added to a bot, whatever its type. Cheap to clone.
@@ -228,6 +230,7 @@ impl AnyCog {
             commands: definition.commands,
             listeners: definition.listeners,
             listener_ids: Mutex::default(),
+            help_command: RwLock::default(),
         }));
         for command in cog.walk_commands() {
             command.set_cog(&cog);
@@ -252,13 +255,17 @@ impl AnyCog {
 
     /// The commands of the cog, without subcommands.
     pub fn get_commands(&self) -> Vec<Command> {
-        self.0.commands.clone()
+        self.0.commands.iter().cloned().chain(self.0.help_command.read().clone()).collect()
+    }
+
+    pub(crate) fn set_help_command(&self, command: Option<Command>) {
+        *self.0.help_command.write() = command;
     }
 
     /// The commands of the cog and all their subcommands.
     pub fn walk_commands(&self) -> Vec<Command> {
         let mut found = Vec::new();
-        for command in &self.0.commands {
+        for command in self.get_commands() {
             found.push(command.clone());
             if let Some(group) = command.as_group() {
                 found.extend(group.walk_commands());

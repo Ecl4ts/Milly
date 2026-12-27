@@ -6,7 +6,7 @@ use std::fmt;
 
 use serde_json::Value;
 
-use crate::ext::commands::{ArgumentParsingError, BadArgument, CheckFailure, CommandError};
+use crate::ext::commands::{ArgumentParsingError, BadArgument, CheckFailure, CommandError, FlagError};
 
 /// The result type used throughout the library, and what decorated functions return by default.
 pub type Result<T, E = Error> = std::result::Result<T, E>;
@@ -197,6 +197,7 @@ impl<E: StdError + Send + Sync + 'static> From<E> for Error {
             PrivilegedIntentsRequired => Error::PrivilegedIntentsRequired,
             CommandError => |e| Error::CommandError(Box::new(e)),
             BadArgument => |e| Error::CommandError(Box::new(CommandError::from(e))),
+            FlagError => |e| Error::CommandError(Box::new(CommandError::from(e))),
             CheckFailure => |e| Error::CommandError(Box::new(CommandError::from(e))),
             ArgumentParsingError => |e| Error::CommandError(Box::new(CommandError::from(e))),
             crate::app_commands::AppCommandError => |e| Error::AppCommandError(Box::new(e)),

@@ -6,7 +6,8 @@ use std::sync::{Arc, MutexGuard};
 
 use super::bot::Bot;
 use super::cog::AnyCog;
-use super::core::{Arguments, Command, IntoArguments};
+use super::core::{Arguments, Command, GroupMixin as _, IntoArguments};
+use super::help::HelpEntity;
 use super::parameters::Parameter;
 use super::view::StringView;
 use crate::abc::{GuildChannel as _, MessageTarget, Messageable, SendMessage, Snowflake as _, Target};
@@ -331,6 +332,31 @@ impl Context {
     /// Replies to the message that called the command.
     pub fn reply(&self, content: impl ToString) -> SendMessage {
         self.message.reply(content)
+    }
+
+    /// Shows the help of a command, a group, a cog, or with `()` of the whole bot.
+    ///
+    /// A name finds the cog with that name, else the command. Nothing is sent if there is no such thing
+    /// or the bot has no help command.
+    ///
+    /// ```no_run
+    /// # use discord::prelude::*;
+    /// # async fn example(ctx: Context) -> discord::Result<()> {
+    /// ctx.send_help(()).await?;
+    /// ctx.send_help("ban").await?;
+    /// # Ok(()) }
+    /// ```
+    pub async fn send_help(&self, entity: impl Into<HelpEntity>) -> Result<()> {
+        let Some(help) = self.bot.get_help_command() else { return Ok(()) };
+        let entity = match entity.into() {
+            HelpEntity::Name(name) => match (self.bot.get_cog(&name), self.bot.get_command(&name)) {
+                (Some(cog), _) => HelpEntity::Cog(cog),
+                (None, Some(command)) => HelpEntity::Command(command),
+                (None, None) => return Ok(()),
+            },
+            other => other,
+        };
+        help.send(self, entity).await
     }
 }
 

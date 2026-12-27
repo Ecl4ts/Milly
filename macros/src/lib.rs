@@ -4,6 +4,7 @@
 mod args;
 mod cog;
 mod command;
+mod derives;
 mod events;
 mod func;
 mod ui;
@@ -240,4 +241,45 @@ pub fn ui_button(_args: TokenStream, item: TokenStream) -> TokenStream {
     let error = ui::stray("button", proc_macro2::Span::call_site()).to_compile_error();
     let item = proc_macro2::TokenStream::from(item);
     quote::quote!(#error #item).into()
+}
+
+/// Lets a command accept one of several types, like `Union` in discord.py. Each variant holds one type,
+/// and they are tried in order.
+///
+/// ```ignore
+/// #[derive(commands::Union)]
+/// enum Target {
+///     Member(Member),
+///     Role(Role),
+/// }
+/// ```
+#[proc_macro_derive(Union)]
+pub fn commands_union(item: TokenStream) -> TokenStream {
+    derives::derive(syn::parse_macro_input!(item), derives::union).into()
+}
+
+/// Lets a command accept only certain values, like `Literal` in discord.py.
+///
+/// Each variant stands for its name in `snake_case`, or for the string, whole number or `bool` in
+/// `#[literal(...)]`.
+///
+/// ```ignore
+/// #[derive(commands::Literal)]
+/// enum Action {
+///     Buy,
+///     Sell,
+///     #[literal("no-deal")]
+///     Nothing,
+/// }
+/// ```
+#[proc_macro_derive(Literal, attributes(literal))]
+pub fn commands_literal(item: TokenStream) -> TokenStream {
+    derives::derive(syn::parse_macro_input!(item), derives::literal).into()
+}
+
+/// Makes a struct a flag converter: its fields are given by name, in any order. The trait of the same
+/// name explains the options.
+#[proc_macro_derive(FlagConverter, attributes(flags, flag))]
+pub fn commands_flag_converter(item: TokenStream) -> TokenStream {
+    derives::derive(syn::parse_macro_input!(item), derives::flag_converter).into()
 }

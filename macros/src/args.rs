@@ -6,6 +6,7 @@ use syn::punctuated::Punctuated;
 use syn::spanned::Spanned;
 use syn::{Error, Expr, ExprLit, Ident, Lit, LitStr, Result, Token, parse_quote};
 
+#[derive(Default)]
 pub struct Args {
     /// Arguments without a name, which have to come first.
     pub positional: Vec<Expr>,

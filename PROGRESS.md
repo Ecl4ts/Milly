@@ -18,9 +18,13 @@ For whoever continues this work. `CLAUDE.md` has the rules and the architecture.
 - **Component models**, typing, history and pins. `tests/values.rs` is generated from discord.py's source and checks
   every enum value, flag and permission.
 
+- **Phase 4, prefix commands:** commands, groups, cogs, checks, cooldowns, converters, flags, extensions, help. Tests:
+  `tests/{commands,converters,flags,help}.rs`; `tests/data/help.json` is the output of discord.py itself. Hybrid
+  commands are still missing, since they need `app_commands`.
+
 ## Next, in this order (work on `main`, no parallel branches)
 
-1. Phases 4 to 11 as in the brief: commands, app_commands, ui, tasks, voice, parity sweep, memory, release.
+1. Phases 5 to 11 as in the brief: app_commands (then hybrid commands), ui, tasks, voice, parity sweep, memory, release.
 
 ## Known problems
 

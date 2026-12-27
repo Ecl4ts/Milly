@@ -7,6 +7,7 @@
 use std::fmt;
 use std::sync::Arc;
 
+use super::Flag;
 use super::cooldowns::{BucketType, Cooldown};
 use super::parameters::Parameter;
 use crate::Error;
@@ -160,6 +161,8 @@ errors! {
         /// No such soundboard sound.
         SoundboardSoundNotFound { /// The text.
             argument: String },
+        /// Something is wrong with the flags.
+        FlagError(FlagError),
         /// Not a yes or no.
         BadBoolArgument { /// The text.
             argument: String },
@@ -380,6 +383,49 @@ impl fmt::Display for CommandError {
     }
 }
 
+errors! {
+    /// The flags of a [`FlagConverter`](super::FlagConverter) are wrong.
+    FlagError {
+        /// A flag was given too often.
+        TooManyFlags {
+            /// The flag.
+            flag: &'static Flag,
+            /// All values that were given.
+            values: Vec<String>,
+        },
+        /// The value of a flag could not be converted.
+        BadFlagArgument {
+            /// The flag.
+            flag: &'static Flag,
+            /// The text.
+            argument: String,
+            /// Why it failed.
+            original: Box<CommandError>,
+        },
+        /// A flag that is not optional is missing.
+        MissingRequiredFlag { /// The flag.
+            flag: &'static Flag },
+        /// A flag has no value.
+        MissingFlagArgument { /// The flag.
+            flag: &'static Flag },
+    }
+}
+
+impl fmt::Display for FlagError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::TooManyFlags { flag, values } => {
+                write!(f, "Too many flag values, expected {} but received {}.", flag.max_args, values.len())
+            }
+            Self::BadFlagArgument { flag, .. } => {
+                write!(f, "Could not convert to '{}' for flag '{}'", flag.annotation.name, flag.name)
+            }
+            Self::MissingRequiredFlag { flag } => write!(f, "Flag '{}' is required and missing", flag.name),
+            Self::MissingFlagArgument { flag } => write!(f, "Flag '{}' does not have an argument", flag.name),
+        }
+    }
+}
+
 impl fmt::Display for BadArgument {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -409,6 +455,7 @@ impl fmt::Display for BadArgument {
                 write!(f, "SoundboardSound \"{argument}\" not found.")
             }
             Self::BadBoolArgument { argument } => write!(f, "{argument} is not a recognised boolean option"),
+            Self::FlagError(e) => e.fmt(f),
             Self::BadTimestampArgument { argument } => {
                 write!(f, "{argument} is not a recognised datetime or timestamp option")
             }
@@ -493,6 +540,7 @@ impl fmt::Display for ArgumentParsingError {
 
 impl std::error::Error for CommandError {}
 impl std::error::Error for BadArgument {}
+impl std::error::Error for FlagError {}
 impl std::error::Error for CheckFailure {}
 impl std::error::Error for ArgumentParsingError {}
 

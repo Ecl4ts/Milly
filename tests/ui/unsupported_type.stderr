@@ -9,16 +9,16 @@ help: the trait `Converter` is not implemented for `Pizza`
   |
 3 | struct Pizza;
   | ^^^^^^^^^^^^
-  = note: implement `discord::commands::Converter` for it, or use `Option<T>` around a type that does
+  = note: implement `discord::commands::Converter` for it, or use `Option<T>`, `Vec<T>` or `Greedy<T>` around a type that does
   = help: the following other types implement trait `Converter`:
-            f32
-            f64
-            i128
-            i16
-            i32
-            i64
-            i8
-            isize
+            CategoryChannel
+            Colour
+            ForumChannel
+            GuildSticker
+            PartialMessage
+            SoundboardSound
+            StageChannel
+            TextChannel
           and $N others
   = note: required for `Pizza` to implement `CommandParameter`
 note: required by a bound in `Parameter::new`
