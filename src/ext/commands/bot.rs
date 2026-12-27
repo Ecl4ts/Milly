@@ -14,6 +14,7 @@ use super::errors::{CheckFailure, CommandError, ExtensionError};
 use super::help::{AnyHelpCommand, DefaultHelpCommand, IntoHelpCommand};
 use super::view::StringView;
 use crate::abc::Snowflake;
+use crate::app_commands::tree::{CommandTree, TreeInner};
 use crate::client::Client;
 use crate::errors::{Error, Result};
 use crate::events::{self, Event, FromClient, ListenerId};
@@ -278,6 +279,10 @@ builder! {
         [bot: Bot, cog: Result<AnyCog>],
         /// Whether to replace a cog of the same name. Off by default, which makes it an error.
         override_: [set] bool,
+        /// Adds the application commands of the cog to this guild only.
+        guild: [id] u64,
+        /// Adds the application commands of the cog to these guilds only. Cannot be used together with `guild`.
+        guilds: [ids] u64,
     }
 }
 
@@ -285,20 +290,21 @@ impl AddCog {
     async fn run(self) -> Result<()> {
         let cog = self.cog?;
         let name = cog.qualified_name();
+        let override_ = self.override_.unwrap_or(false);
         if self.bot.get_cog(&name).is_some() {
-            if !self.override_.unwrap_or(false) {
+            if !override_ {
                 return Err(Error::client(format!("Cog named '{name}' already loaded")));
             }
             self.bot.remove_cog(&name).await;
         }
-        cog.inject(&self.bot).await?;
+        cog.inject(&self.bot, override_, self.guild, self.guilds).await?;
         self.bot.inner.cogs.write().insert(name, cog);
         Ok(())
     }
 }
 
 /// Whether `path` is `module` or inside it.
-fn is_submodule(module: &str, path: &str) -> bool {
+pub(crate) fn is_submodule(module: &str, path: &str) -> bool {
     path.strip_prefix(module).is_some_and(|rest| rest.is_empty() || rest.starts_with("::"))
 }
 
@@ -314,6 +320,7 @@ impl Bot {
     /// Creates a bot without adding anything to it, for programs that run several different bots.
     pub fn empty<M>(command_prefix: impl IntoPrefix<M>, intents: Intents) -> Self {
         let client = Client::bare(intents);
+        client.state.tree.get_or_init(TreeInner::new);
         let inner = Arc::new(BotInner {
             prefix: RwLock::new(command_prefix.into_prefix()),
             table: CommandTable::default(),
@@ -709,6 +716,19 @@ impl Bot {
         result
     }
 
+    /// The command tree, which holds the application commands of the bot.
+    ///
+    /// ```
+    /// # use discord::prelude::*;
+    /// # async fn example(bot: Bot) -> discord::Result<()> {
+    /// let synced = bot.tree().sync().await?;
+    /// println!("Synced {} commands", synced.len());
+    /// # Ok(()) }
+    /// ```
+    pub fn tree(&self) -> CommandTree {
+        CommandTree { state: self.state.clone(), inner: self.state.tree.get_or_init(TreeInner::new).clone() }
+    }
+
     /// The names of the loaded extensions.
     pub fn extensions(&self) -> Vec<String> {
         self.inner.extensions.read().keys().cloned().collect()
@@ -728,6 +748,7 @@ impl Bot {
                 self.remove_command(&command.name());
             }
         }
+        self.tree().inner.remove_module(module);
         self.inner.listeners.lock().retain(|(id, path)| {
             let remove = is_submodule(module, path);
             if remove {

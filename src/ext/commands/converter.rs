@@ -80,7 +80,7 @@ impl ParameterType {
     }
 }
 
-fn short_name<T>() -> &'static str {
+pub(crate) fn short_name<T>() -> &'static str {
     let name = std::any::type_name::<T>();
     match name.split('<').next().and_then(|n| n.rsplit("::").next()).unwrap_or(name) {
         // These names end up in messages to the bot's users, so they are discord.py's.

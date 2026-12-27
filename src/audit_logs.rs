@@ -25,7 +25,7 @@ use crate::{
     Permissions, Role, ScheduledEvent, StageInstance, Thread,
 };
 
-use stand_ins::{AppCommand, AppCommandPermissions};
+use crate::app_commands::models::{AppCommand, AppCommandData, AppCommandPermissions};
 
 /// discord.py's `Union[T, Object]`: a model from the cache, or only an ID if it is not there, for
 /// example because it was deleted.
@@ -598,7 +598,8 @@ mod transform {
         diff: &AuditLogDiff,
         value: &Value,
     ) -> Option<Vec<AppCommandPermissions>> {
-        Some(value.as_array()?.iter().filter_map(|value| parse(diff, value)).collect())
+        let permissions = value.as_array()?.iter().filter_map(|value| parse(diff, value)).collect();
+        Some(AppCommandPermissions::list(&diff.context.guild, permissions))
     }
 
     pub(super) fn trigger(_: &AuditLogDiff, value: &Value) -> Option<AutoModTrigger> {
@@ -1183,7 +1184,7 @@ struct Page {
     #[serde(deserialize_with = "internal::lenient")]
     integrations: Vec<IntegrationPayload>,
     #[serde(deserialize_with = "internal::lenient")]
-    application_commands: Vec<AppCommand>,
+    application_commands: Vec<AppCommandData>,
     #[serde(deserialize_with = "internal::lenient")]
     auto_moderation_rules: Vec<AutoModRulePayload>,
     #[serde(deserialize_with = "internal::lenient")]
@@ -1242,7 +1243,7 @@ impl AuditLogs {
                 let related = Arc::new(Related {
                     users: users.collect(),
                     integrations: integrations.map(|data| PartialIntegration::new(&guild, data)).collect(),
-                    app_commands: page.application_commands,
+                    app_commands: page.application_commands.into_iter().map(|data| AppCommand::new(state, data)).collect(),
                     automod_rules: rules.map(|rule| AutoModRule::new(&guild, rule)).collect(),
                     webhooks: webhooks.map(|data| Webhook::from_state(state, data)).collect(),
                 });
@@ -1282,42 +1283,5 @@ impl Guild {
     /// ```
     pub fn audit_logs(&self) -> AuditLogs {
         AuditLogs::new(self.clone())
-    }
-}
-
-/// Small versions of types that other parts of the port own. Replace each with the real type, which
-/// has the same name, and delete this module.
-pub(crate) mod stand_ins {
-    use super::*;
-
-    /// An application command that an audit log entry is about.
-    #[derive(Clone, Debug, Deserialize)]
-    pub struct AppCommand {
-        /// The ID of the command.
-        #[serde(deserialize_with = "internal::id")]
-        pub id: u64,
-        /// The application of the command.
-        #[serde(deserialize_with = "internal::id")]
-        pub application_id: u64,
-        /// The name of the command.
-        #[serde(default)]
-        pub name: String,
-        /// The description of the command.
-        #[serde(default)]
-        pub description: String,
-    }
-    handle!(@id AppCommand);
-
-    /// Who can use an application command.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-    pub struct AppCommandPermissions {
-        /// The role, member or channel.
-        #[serde(deserialize_with = "internal::id")]
-        pub id: u64,
-        /// What the ID belongs to.
-        #[serde(rename = "type")]
-        pub type_: AppCommandPermissionType,
-        /// Whether the command can be used.
-        pub permission: bool,
     }
 }

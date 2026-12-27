@@ -9,8 +9,10 @@ use super::bot::Bot;
 use super::context::Context;
 use super::core::{Command, GroupMixin};
 use super::errors::CommandError;
+use crate::app_commands::{AnyCommand, AppCommandError, Group as AppGroup};
 use crate::errors::{Error, Result};
 use crate::events::{Handler, ListenerId};
+use crate::interactions::Interaction;
 use crate::internal::{BoxFuture, Mutex, RwLock};
 
 /// A group of commands, listeners and shared state, usually written with
@@ -111,6 +113,29 @@ pub trait Cog: Send + Sync + 'static {
         false
     }
 
+    /// Decides whether the application commands of this cog may run. By default they all may.
+    fn interaction_check(&self, interaction: Interaction) -> impl Future<Output = Result<bool>> + Send {
+        let _ = interaction;
+        async { Ok(true) }
+    }
+
+    /// Called when an application command of this cog fails, after the handler of the command itself.
+    fn cog_app_command_error(
+        &self,
+        interaction: Interaction,
+        error: AppCommandError,
+    ) -> impl Future<Output = Result<()>> + Send {
+        let _ = (interaction, error);
+        async { Ok(()) }
+    }
+
+    /// Whether the cog handles the errors of its application commands, so that they are not logged as well.
+    ///
+    /// `#[commands::cog]` answers this, like [`has_error_handler`](Cog::has_error_handler).
+    fn has_app_command_error_handler(&self) -> bool {
+        false
+    }
+
     #[doc(hidden)]
     fn __define(this: &Arc<Self>, definition: &mut CogDefinition) -> Result<()>
     where
@@ -128,6 +153,9 @@ pub struct CogDefinition {
     pub name: Option<&'static str>,
     pub description: Option<&'static str>,
     pub commands: Vec<Command>,
+    pub app_commands: Vec<AnyCommand>,
+    /// The group of a `GroupCog`, which gets the application commands.
+    pub group: Option<AppGroup>,
     pub listeners: Vec<(&'static str, Handler)>,
 }
 
@@ -140,6 +168,13 @@ trait ErasedCog: Send + Sync {
     fn before_invoke(self: Arc<Self>, ctx: Context) -> BoxFuture<'static, Result<()>>;
     fn after_invoke(self: Arc<Self>, ctx: Context) -> BoxFuture<'static, Result<()>>;
     fn handles_errors(&self) -> bool;
+    fn interaction_check(self: Arc<Self>, interaction: Interaction) -> BoxFuture<'static, Result<bool>>;
+    fn app_command_error(
+        self: Arc<Self>,
+        interaction: Interaction,
+        error: AppCommandError,
+    ) -> BoxFuture<'static, Result<()>>;
+    fn handles_app_command_errors(&self) -> bool;
     fn into_any(self: Arc<Self>) -> Arc<dyn Any + Send + Sync>;
 }
 
@@ -185,6 +220,22 @@ impl<T: Cog> ErasedCog for T {
         self.has_error_handler()
     }
 
+    fn interaction_check(self: Arc<Self>, interaction: Interaction) -> BoxFuture<'static, Result<bool>> {
+        Box::pin(async move { Cog::interaction_check(&*self, interaction).await })
+    }
+
+    fn app_command_error(
+        self: Arc<Self>,
+        interaction: Interaction,
+        error: AppCommandError,
+    ) -> BoxFuture<'static, Result<()>> {
+        Box::pin(async move { self.cog_app_command_error(interaction, error).await })
+    }
+
+    fn handles_app_command_errors(&self) -> bool {
+        self.has_app_command_error_handler()
+    }
+
     fn into_any(self: Arc<Self>) -> Arc<dyn Any + Send + Sync> {
         self
     }
@@ -196,6 +247,8 @@ struct Inner {
     description: RwLock<String>,
     object: Arc<dyn ErasedCog>,
     commands: Vec<Command>,
+    app_commands: Vec<AnyCommand>,
+    group: Option<AppGroup>,
     listeners: Vec<(&'static str, Handler)>,
     listener_ids: Mutex<Vec<ListenerId>>,
     /// The help command, if it was given to this cog. The bot owns it.
@@ -228,12 +281,25 @@ impl AnyCog {
             description: RwLock::new(definition.description.unwrap_or_default().to_owned()),
             object,
             commands: definition.commands,
+            app_commands: definition.app_commands,
+            group: definition.group,
             listeners: definition.listeners,
             listener_ids: Mutex::default(),
             help_command: RwLock::default(),
         }));
         for command in cog.walk_commands() {
             command.set_cog(&cog);
+        }
+        for command in &cog.0.app_commands {
+            if let Some(group) = &cog.0.group {
+                group.add_command(command.clone())?;
+            }
+        }
+        for command in cog.walk_app_commands() {
+            command.set_binding(&cog);
+        }
+        if let Some(group) = &cog.0.group {
+            AnyCommand::Group(group.clone()).set_binding(&cog);
         }
         Ok(cog)
     }
@@ -272,6 +338,49 @@ impl AnyCog {
             }
         }
         found
+    }
+
+    /// The application commands of the cog, without those inside groups.
+    pub fn get_app_commands(&self) -> Vec<AnyCommand> {
+        self.0.app_commands.clone()
+    }
+
+    /// The application commands of the cog and everything inside its groups.
+    pub fn walk_app_commands(&self) -> Vec<AnyCommand> {
+        let mut found = Vec::new();
+        for command in &self.0.app_commands {
+            found.push(command.clone());
+            if let AnyCommand::Group(group) = command {
+                found.extend(group.walk_commands());
+            }
+        }
+        found
+    }
+
+    /// The group that a `GroupCog` puts its application commands in.
+    pub fn app_command(&self) -> Option<AppGroup> {
+        self.0.group.clone()
+    }
+
+    /// Whether the cog has its own [`cog_app_command_error`](Cog::cog_app_command_error).
+    pub fn has_app_command_error_handler(&self) -> bool {
+        self.0.object.handles_app_command_errors()
+    }
+
+    pub(crate) async fn interaction_check(&self, interaction: Interaction) -> Result<bool> {
+        self.0.object.clone().interaction_check(interaction).await
+    }
+
+    pub(crate) async fn app_command_error(&self, interaction: Interaction, error: AppCommandError) -> Result<()> {
+        self.0.object.clone().app_command_error(interaction, error).await
+    }
+
+    /// What goes on the command tree.
+    fn top_level_app_commands(&self) -> Vec<AnyCommand> {
+        match &self.0.group {
+            Some(group) => vec![AnyCommand::Group(group.clone())],
+            None => self.0.app_commands.clone(),
+        }
     }
 
     /// The names of the events the cog listens to, such as `on_message`.
@@ -331,7 +440,13 @@ impl AnyCog {
     }
 
     /// Adds the parts of the cog to the bot.
-    pub(crate) async fn inject(&self, bot: &Bot) -> Result<()> {
+    pub(crate) async fn inject(
+        &self,
+        bot: &Bot,
+        override_: bool,
+        guild: Option<u64>,
+        guilds: Option<Vec<u64>>,
+    ) -> Result<()> {
         self.0.object.clone().load(bot.clone()).await?;
         for (index, command) in self.0.commands.iter().enumerate() {
             if let Err(error) = bot.add_command(command.clone()) {
@@ -350,6 +465,14 @@ impl AnyCog {
             .iter()
             .map(|(name, handler)| bot.state.dispatcher.add_listener(name, handler.clone()))
             .collect();
+        for command in self.top_level_app_commands() {
+            let mut add = bot.tree().add_command(command).override_(override_);
+            (add.guild, add.guilds) = (guild, guilds.clone());
+            if let Err(error) = add.await {
+                self.eject(bot).await;
+                return Err(error);
+            }
+        }
         Ok(())
     }
 
@@ -357,6 +480,9 @@ impl AnyCog {
     pub(crate) async fn eject(&self, bot: &Bot) {
         for command in &self.0.commands {
             bot.remove_command(&command.name());
+        }
+        for command in self.top_level_app_commands() {
+            bot.tree().inner.remove_exact(&command);
         }
         for id in std::mem::take(&mut *self.0.listener_ids.lock()) {
             bot.state.dispatcher.remove_listener(id);

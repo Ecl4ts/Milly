@@ -88,7 +88,7 @@ pub struct Cooldown {
     pub per: f64,
     window: f64,
     tokens: i64,
-    last: f64,
+    pub(crate) last: f64,
 }
 
 /// The current time in seconds since the Unix epoch.

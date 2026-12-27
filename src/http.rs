@@ -445,7 +445,10 @@ impl Default for HTTPOptions {
 struct Inner {
     options: RwLock<HTTPOptions>,
     /// Created on first use, so that options can still be changed after the client is created.
-    session: Mutex<Option<reqwest::Client>>,
+    ///
+    /// Holds a `reqwest::Client`. Its type is erased because it is nested so deeply that checking whether a
+    /// model is `Send` would otherwise hit the recursion limit, here and in the crates of users.
+    session: Mutex<Option<Arc<dyn std::any::Any + Send + Sync>>>,
     token: RwLock<Option<Arc<str>>>,
     bucket_hashes: Mutex<HashMap<String, String>>,
     /// Keyed by bucket hash (or route, until the hash is known) and major parameters.
@@ -494,7 +497,7 @@ impl HTTPClient {
 
     fn session(&self) -> Result<reqwest::Client> {
         let mut session = self.0.session.lock();
-        if let Some(session) = &*session {
+        if let Some(session) = session.as_ref().and_then(|s| s.downcast_ref::<reqwest::Client>()) {
             return Ok(session.clone());
         }
         let options = self.0.options.read();
@@ -510,7 +513,7 @@ impl HTTPClient {
             builder = builder.proxy(proxy);
         }
         let client = builder.build()?;
-        *session = Some(client.clone());
+        *session = Some(Arc::new(client.clone()));
         Ok(client)
     }
 

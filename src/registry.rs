@@ -6,6 +6,9 @@
 use std::any::TypeId;
 use std::sync::Arc;
 
+use crate::app_commands::commands::AppErrorHandler;
+use crate::app_commands::tree::CommandTree;
+use crate::app_commands::{AnyCommand, Group as AppGroup};
 use crate::client::Client;
 use crate::errors::{Error, Result};
 use crate::events::{ErrorHandler, Handler};
@@ -45,6 +48,12 @@ pub enum Item {
     BeforeInvoke(Option<fn() -> TypeId>, fn() -> Hook),
     /// Something to run after a command, or after every command.
     AfterInvoke(Option<fn() -> TypeId>, fn() -> Hook),
+    /// An application command, and the group it belongs to.
+    AppCommand(fn() -> Result<AnyCommand>, Option<fn() -> AppGroup>),
+    /// The error handler of an application command, which is identified by its function.
+    AppCommandError(fn() -> TypeId, fn() -> AppErrorHandler),
+    /// The error handler of the command tree.
+    TreeError(fn() -> AppErrorHandler),
     /// The `setup` function of an extension, with the path of its module.
     Setup(&'static str, fn() -> Handler),
     /// The `teardown` function of an extension, with the path of its module.
@@ -97,6 +106,36 @@ fn finish(command: Result<Command>) -> Result<Command> {
         }
     }
     Ok(command)
+}
+
+/// Builds the application command that belongs to a function, with its error handler.
+pub(crate) fn app_command_for(function: TypeId) -> Option<Result<AnyCommand>> {
+    inventory::iter::<Registration>().find_map(|r| match &r.item {
+        Item::AppCommand(build, _) if (r.function)() == function => Some(finish_app_command(build())),
+        _ => None,
+    })
+}
+
+fn finish_app_command(command: Result<AnyCommand>) -> Result<AnyCommand> {
+    let command = command?;
+    for registration in inventory::iter::<Registration>() {
+        if let Item::AppCommandError(function, handler) = &registration.item
+            && command.function() == Some(function())
+        {
+            command.set_error_handler(handler());
+        }
+    }
+    Ok(command)
+}
+
+/// Adds a command that registered itself, with the group it is in. The group is a `static` that several bots
+/// can share, so the command may be in it already.
+fn add_app_command(tree: &CommandTree, command: AnyCommand, parent: Option<AppGroup>) -> Result<()> {
+    let Some(parent) = parent else { return tree.inner.add_registered(command) };
+    if !parent.commands().iter().any(|child| child.function() == command.function()) {
+        parent.add_command(command)?;
+    }
+    tree.inner.add_registered(AnyCommand::Group(parent))
 }
 
 /// Puts a command that was made with `parent = ...` into its group.
@@ -166,6 +205,14 @@ pub(crate) fn register_all(bot: &Bot) {
                 Ok(command) => bot.add_registered(command),
                 Err(error) => bot.fail_startup(error),
             },
+            Item::AppCommand(build, parent) => {
+                let added = finish_app_command(build())
+                    .and_then(|command| add_app_command(&bot.tree(), command, parent.map(|parent| parent())));
+                if let Err(error) = added {
+                    bot.fail_startup(error);
+                }
+            }
+            Item::TreeError(handler) => bot.tree().set_error_handler(handler()),
             Item::Check(check, call_once) => bot.add_check(check(), *call_once),
             Item::BeforeInvoke(None, hook) => *bot.inner.before_invoke.write() = Some(hook()),
             Item::AfterInvoke(None, hook) => *bot.inner.after_invoke.write() = Some(hook()),

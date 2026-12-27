@@ -266,6 +266,15 @@ pub enum RoleRef {
     /// The name of the role.
     Name(String),
 }
+impl RoleRef {
+    /// The name or ID in quotes.
+    pub(crate) fn quoted(&self) -> String {
+        match self {
+            Self::Id(id) => format!("'{id}'"),
+            name => name.to_string(),
+        }
+    }
+}
 impl From<u64> for RoleRef {
     fn from(id: u64) -> Self {
         Self::Id(id)
@@ -296,7 +305,7 @@ pub(crate) fn human_join(items: &[String], last: &str) -> String {
     }
 }
 
-fn permissions(missing: &[&'static str]) -> String {
+pub(crate) fn permissions(missing: &[&'static str]) -> String {
     let title = |name: &str| {
         let words = name.replace('_', " ").replace("guild", "server");
         let capitalised = words.split(' ').map(|word| {
@@ -480,11 +489,7 @@ impl fmt::Display for BadArgument {
 impl fmt::Display for CheckFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let roles = |roles: &[RoleRef]| {
-            let quoted = roles.iter().map(|role| match role {
-                RoleRef::Id(id) => format!("'{id}'"),
-                name => name.to_string(),
-            });
-            human_join(&quoted.collect::<Vec<_>>(), "or")
+            human_join(&roles.iter().map(RoleRef::quoted).collect::<Vec<_>>(), "or")
         };
         match self {
             Self::Message(m) | Self::NotOwner(m) => f.write_str(m),

@@ -3,6 +3,7 @@
 use std::any::Any;
 use std::error::Error as StdError;
 use std::fmt;
+use std::sync::Arc;
 
 use serde_json::Value;
 
@@ -201,6 +202,7 @@ impl<E: StdError + Send + Sync + 'static> From<E> for Error {
             CheckFailure => |e| Error::CommandError(Box::new(CommandError::from(e))),
             ArgumentParsingError => |e| Error::CommandError(Box::new(CommandError::from(e))),
             crate::app_commands::AppCommandError => |e| Error::AppCommandError(Box::new(e)),
+            crate::app_commands::CheckFailure => |e| Error::AppCommandError(Box::new(crate::app_commands::AppCommandError::CheckFailure(e))),
             tokio::time::error::Elapsed => |_| Error::TimeoutError,
         }
         match slot {
@@ -270,13 +272,16 @@ pub struct HTTPException {
     pub code: i64,
     /// The text of the error, which may be empty.
     pub text: String,
+    /// The `errors` object of Discord's answer; `CommandTree.sync` explains it.
+    pub(crate) errors: Option<Arc<Value>>,
 }
 
 impl HTTPException {
     pub(crate) fn new(response: Response, body: &str) -> Self {
         let status = response.status;
+        let mut errors = None;
         let (code, text) = match serde_json::from_str::<Value>(body) {
-            Ok(Value::Object(data)) => {
+            Ok(Value::Object(mut data)) => {
                 let mut text = data.get("message").and_then(Value::as_str).unwrap_or_default().to_owned();
                 if let Some(Value::Object(errors)) = data.get("errors") {
                     let mut lines = Vec::new();
@@ -285,11 +290,12 @@ impl HTTPException {
                         text = format!("{text}\n{}", lines.join("\n"));
                     }
                 }
+                errors = data.remove("errors").map(Arc::new);
                 (data.get("code").and_then(Value::as_i64).unwrap_or(0), text)
             }
             _ => (0, body.to_owned()),
         };
-        Self { response, status, code, text }
+        Self { response, status, code, text, errors }
     }
 
     /// Picks the variant that discord.py would raise for the status code.
@@ -303,7 +309,7 @@ impl HTTPException {
     }
 }
 
-fn flatten(errors: &serde_json::Map<String, Value>, key: &str, out: &mut Vec<String>) {
+pub(crate) fn flatten(errors: &serde_json::Map<String, Value>, key: &str, out: &mut Vec<String>) {
     for (k, v) in errors {
         let path = if key.is_empty() { k.clone() } else { format!("{key}.{k}") };
         let Value::Object(inner) = v else { continue };

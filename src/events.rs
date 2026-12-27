@@ -237,6 +237,8 @@ events! {
     CommandCompletion = "command_completion" => crate::ext::commands::Context;
     /// A command failed, whether from user input, a check or its own code.
     CommandError = "command_error" => (crate::ext::commands::Context, crate::ext::commands::CommandError);
+    /// An application command finished without an error.
+    AppCommandCompletion = "app_command_completion" => (crate::Interaction, crate::app_commands::AnyCommand);
     /// The type of any event that arrives over the gateway.
     SocketEventType = "socket_event_type" => String;
     /// A raw gateway message arrived. Needs `enable_debug_events`.

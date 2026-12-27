@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 
-use crate::audit_logs::stand_ins::AppCommandPermissions;
+use crate::app_commands::AppCommandPermissions;
 use crate::enums::{ChannelType, ReactionType};
 use crate::member::{Member, MemberOrUser};
 use crate::message::Message;

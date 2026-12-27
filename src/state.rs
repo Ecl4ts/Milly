@@ -11,6 +11,7 @@ use serde::de::DeserializeOwned;
 use serde_json::value::RawValue;
 use tokio::sync::watch;
 
+use crate::app_commands::tree::CommandTree;
 use crate::channel::*;
 use crate::client::Client;
 use crate::enums::{ChannelType, InteractionType, MessageType, Status};
@@ -178,6 +179,8 @@ pub(crate) struct ConnectionState {
     pub(crate) closed: watch::Sender<bool>,
     /// The `commands::Bot` built on this client, if there is one.
     pub(crate) bot: OnceLock<Arc<crate::ext::commands::bot::BotInner>>,
+    /// What a `CommandTree` is a handle on, if the client has one.
+    pub(crate) tree: OnceLock<Arc<crate::app_commands::tree::TreeInner>>,
     pub(crate) setup_hook: RwLock<Option<events::Handler>>,
     pub(crate) before_identify_hook: RwLock<Option<events::Handler>>,
     pub(crate) data: RwLock<HashMap<TypeId, Arc<dyn Any + Send + Sync>>>,
@@ -220,6 +223,7 @@ impl ConnectionState {
             ready: watch::Sender::new(false),
             closed: watch::Sender::new(false),
             bot: OnceLock::new(),
+            tree: OnceLock::new(),
             setup_hook: RwLock::new(None),
             before_identify_hook: RwLock::new(None),
             data: RwLock::default(),
@@ -565,6 +569,11 @@ impl ConnectionState {
             && let (Some(kind), Some(custom_id)) = (data.component_type, &data.custom_id)
         {
             self.view_store.dispatch(kind, custom_id, &interaction);
+        }
+        if matches!(interaction.type_, InteractionType::ApplicationCommand | InteractionType::Autocomplete)
+            && let Some(tree) = CommandTree::of(self)
+        {
+            tree.from_interaction(interaction.clone());
         }
         self.dispatch::<events::Interaction>(interaction);
     }

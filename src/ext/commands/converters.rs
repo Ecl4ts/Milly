@@ -408,7 +408,7 @@ impl Deref for Timestamp {
     }
 }
 
-fn parse_timestamp(argument: &str) -> Option<DateTime> {
+pub(crate) fn parse_timestamp(argument: &str) -> Option<DateTime> {
     let inner = &argument.strip_prefix("<t:")?;
     let (seconds, style) = match inner[..inner.find('>')?].split_once(':') {
         Some((seconds, style)) => (seconds, style),

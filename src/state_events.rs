@@ -8,6 +8,7 @@ use serde::Deserialize;
 use serde::de::IgnoredAny;
 use serde_json::value::RawValue;
 
+use crate::app_commands::models::{AppCommandPermissions, PermissionPayload};
 use crate::channel::*;
 use crate::enums::{ChannelType, ReactionType};
 use crate::events;
@@ -1060,13 +1061,13 @@ impl ConnectionState {
     fn parse_app_command_permissions_update(self: &Arc<Self>, raw: &str) -> Parsed {
         let p = payload!(raw; id, application_id, guild_id;;
             #[serde(default, deserialize_with = "internal::lenient")]
-            permissions: Vec<audit_logs::stand_ins::AppCommandPermissions>);
+            permissions: Vec<PermissionPayload>);
         let guild = self.get_guild(p.guild_id).unwrap_or_else(|| Guild::uncached(self, p.guild_id));
         self.dispatch::<events::RawAppCommandPermissionsUpdate>(RawAppCommandPermissionsUpdateEvent {
             target_id: p.id,
             application_id: p.application_id,
+            permissions: AppCommandPermissions::list(&guild, p.permissions),
             guild,
-            permissions: p.permissions,
         });
         Ok(())
     }

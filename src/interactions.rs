@@ -3,13 +3,17 @@
 use std::any::{Any, TypeId};
 use std::collections::HashMap;
 use std::fmt;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::app_commands::models::ResolvedChannel;
+use crate::app_commands::tree::CommandTree;
+use crate::app_commands::{AnyCommand, Choice, ChoiceValue, Namespace, TranslationContext, TranslationContextData, TranslationContextLocation, locale_str};
+use crate::attachment::Attachment;
 use crate::channel::{Channel, ChannelPayload, MessageableChannel};
 use crate::enums::{ChannelType, ComponentType, InteractionResponseType, InteractionType, Locale};
 use crate::errors::{Error, Result};
@@ -37,12 +41,12 @@ pub(crate) struct ResolvedData {
     pub(crate) members: IdMap<MemberPayload>,
     pub(crate) roles: IdMap<Arc<RoleData>>,
     pub(crate) messages: IdMap<Arc<MessageData>>,
-    pub(crate) channels: IdMap<ChannelPayload>,
+    pub(crate) channels: IdMap<ResolvedChannel>,
+    pub(crate) attachments: IdMap<Attachment>,
 }
 
 /// An option of a slash command that was filled in.
 #[derive(Clone, Debug, Deserialize)]
-#[expect(dead_code, reason = "read by app_commands")]
 pub(crate) struct OptionData {
     pub(crate) name: String,
     #[serde(rename = "type", default)]
@@ -194,11 +198,14 @@ struct Shared {
     token: String,
     application_id: u64,
     kind: InteractionType,
+    locale: Locale,
     channel: Option<Channel>,
     message_id: Option<u64>,
     response_type: Mutex<Option<InteractionResponseType>>,
     original: Mutex<Option<InteractionMessage>>,
     command_failed: AtomicBool,
+    /// Set when the command tree runs the interaction.
+    command: OnceLock<(AnyCommand, Namespace)>,
     extras: Mutex<HashMap<TypeId, Arc<dyn Any + Send + Sync>>>,
 }
 
@@ -308,6 +315,8 @@ impl Interaction {
                 token: payload.token.clone(),
                 application_id: payload.application_id,
                 kind: payload.kind,
+                locale: payload.locale,
+                command: OnceLock::new(),
                 channel: channel.clone(),
                 message_id: message.as_ref().map(|message| message.id),
                 response_type: Mutex::new(None),
@@ -410,7 +419,33 @@ impl Interaction {
         self.response.shared.command_failed.load(Ordering::Relaxed)
     }
 
-    #[allow(dead_code)]
+    pub(crate) fn set_command(&self, command: AnyCommand, namespace: Namespace) {
+        let _ = self.response.shared.command.set((command, namespace));
+    }
+
+    /// The command that is being used, from the command tree of the bot. `None` for other interactions and
+    /// for commands that the tree does not have.
+    pub fn command(&self) -> Option<AnyCommand> {
+        match self.response.shared.command.get() {
+            Some((command, _)) => Some(command.clone()),
+            None => CommandTree::of(self.state())?.command_of(self.data.as_ref()?),
+        }
+    }
+
+    /// The options that were filled in for the command, by name. Empty for other interactions, and until the
+    /// command tree has looked at the interaction.
+    pub fn namespace(&self) -> Namespace {
+        self.response.shared.command.get().map(|(_, namespace)| namespace.clone()).unwrap_or_default()
+    }
+
+    /// Translates a text with the translator of the command tree, into the
+    /// [`locale`](InteractionInfo::locale) of the user unless another one is given.
+    ///
+    /// Gives `None` if there is no translator or no translation.
+    pub fn translate(&self, string: impl Into<locale_str>) -> TranslateInteraction {
+        TranslateInteraction::new(self.state().clone(), string.into(), self.locale)
+    }
+
     pub(crate) fn set_command_failed(&self) {
         self.response.shared.command_failed.store(true, Ordering::Relaxed);
     }
@@ -489,6 +524,31 @@ impl InteractionResponse {
 
     fn check(&self) -> Result<()> {
         if self.is_done() { Err(Error::InteractionResponded) } else { Ok(()) }
+    }
+
+    /// Answers an autocomplete interaction with at most 25 choices.
+    ///
+    /// The function given to `#[autocomplete(...)]` is the usual way; it calls this for you.
+    pub async fn autocomplete<T: Into<ChoiceValue>>(
+        &self,
+        choices: impl IntoIterator<Item = Choice<T>>,
+    ) -> Result<()> {
+        self.check()?;
+        if self.shared.kind != InteractionType::Autocomplete {
+            return Err(Error::value("cannot respond to this interaction with autocomplete."));
+        }
+        let translator = CommandTree::of(&self.shared.state).and_then(|tree| tree.translator());
+        let mut payload = Vec::new();
+        for Choice { name, value, name_localizations } in choices {
+            let choice = Choice { name, value: value.into(), name_localizations };
+            payload.push(match &translator {
+                Some(translator) => choice.translated_for(translator, self.shared.locale).await?,
+                None => choice.to_dict(),
+            });
+        }
+        let body = Body::Json(json!({ "choices": payload }));
+        self.create(InteractionResponseType::AutocompleteResult, body).await?;
+        Ok(())
     }
 
     async fn create(&self, kind: InteractionResponseType, body: Body) -> Result<InteractionCallbackResponse> {
@@ -899,5 +959,29 @@ impl Channel {
             }
             _ => Some(GuildChannelKind::from_payload(payload)?.with_guild(guild?).into()),
         }
+    }
+}
+
+builder! {
+    /// What [`Interaction::translate`] gives.
+    pub struct TranslateInteraction => Option<String> {
+        [state: State, string: locale_str, user_locale: Locale],
+        /// The language to translate to.
+        locale: [set] Locale,
+        /// What the text is for. By default something other than a part of a command.
+        data: [set] Value,
+    }
+}
+
+impl TranslateInteraction {
+    async fn run(self) -> Result<Option<String>> {
+        let Some(translator) = CommandTree::of(&self.state).and_then(|tree| tree.translator()) else {
+            return Ok(None);
+        };
+        let context = TranslationContext::new(
+            TranslationContextLocation::Elsewhere,
+            TranslationContextData::Value(self.data.unwrap_or_default()),
+        );
+        Ok(translator.translate(&self.string, self.locale.unwrap_or(self.user_locale), &context).await?)
     }
 }
