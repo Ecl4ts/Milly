@@ -3,8 +3,8 @@
 use std::any::{Any, TypeId};
 use std::collections::HashMap;
 use std::fmt;
-use std::sync::{Arc, OnceLock};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -12,7 +12,10 @@ use serde_json::{Value, json};
 
 use crate::app_commands::models::ResolvedChannel;
 use crate::app_commands::tree::CommandTree;
-use crate::app_commands::{AnyCommand, Choice, ChoiceValue, Namespace, TranslationContext, TranslationContextData, TranslationContextLocation, locale_str};
+use crate::app_commands::{
+    AnyCommand, Choice, ChoiceValue, Namespace, TranslationContext, TranslationContextData,
+    TranslationContextLocation, locale_str,
+};
 use crate::attachment::Attachment;
 use crate::channel::{Channel, ChannelPayload, MessageableChannel};
 use crate::enums::{ChannelType, ComponentType, InteractionResponseType, InteractionType, Locale};
@@ -546,8 +549,9 @@ impl InteractionResponse {
                 None => choice.to_dict(),
             });
         }
-        let body = Body::Json(json!({ "choices": payload }));
-        self.create(InteractionResponseType::AutocompleteResult, body).await?;
+        let kind = InteractionResponseType::AutocompleteResult;
+        let body = json!({ "type": kind.value(), "data": { "choices": payload } });
+        self.create(kind, body.into()).await?;
         Ok(())
     }
 

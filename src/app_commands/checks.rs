@@ -20,13 +20,18 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
 use super::CheckFailure;
-pub use crate::ext::commands::Cooldown;
 use crate::errors::Result;
+pub use crate::ext::commands::Cooldown;
 use crate::ext::commands::RoleRef;
 use crate::internal::{BoxFuture, Mutex};
 use crate::registry::CheckResult;
 use crate::utils::DateTime;
 use crate::{Interaction, PermissionOverwrite, Permissions};
+pub use discordpy_rs_macros::{
+    app_bot_has_permissions as bot_has_permissions, app_cooldown as cooldown,
+    app_dynamic_cooldown as dynamic_cooldown, app_has_any_role as has_any_role,
+    app_has_permissions as has_permissions, app_has_role as has_role,
+};
 
 type Predicate = Arc<dyn Fn(Interaction) -> BoxFuture<'static, Result<bool>> + Send + Sync>;
 
@@ -43,9 +48,7 @@ impl Check {
         Self(Arc::new(move |interaction| Box::pin(predicate(interaction))))
     }
 
-    fn sync(
-        predicate: impl Fn(&Interaction) -> Result<(), CheckFailure> + Send + Sync + 'static,
-    ) -> Self {
+    fn sync(predicate: impl Fn(&Interaction) -> Result<(), CheckFailure> + Send + Sync + 'static) -> Self {
         Self::new(move |interaction| {
             let result = predicate(&interaction);
             async move { result.map(|()| true).map_err(Into::into) }
@@ -252,9 +255,7 @@ impl CooldownCheck {
                 },
             };
             match bucket.update_rate_limit(Some(now), 1) {
-                Some(retry_after) => {
-                    Err(CheckFailure::CommandOnCooldown { cooldown: bucket.clone(), retry_after })
-                }
+                Some(retry_after) => Err(CheckFailure::CommandOnCooldown { cooldown: *bucket, retry_after }),
                 None => Ok(()),
             }
         })

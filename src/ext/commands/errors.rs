@@ -488,9 +488,8 @@ impl fmt::Display for BadArgument {
 
 impl fmt::Display for CheckFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let roles = |roles: &[RoleRef]| {
-            human_join(&roles.iter().map(RoleRef::quoted).collect::<Vec<_>>(), "or")
-        };
+        let roles =
+            |roles: &[RoleRef]| human_join(&roles.iter().map(RoleRef::quoted).collect::<Vec<_>>(), "or");
         match self {
             Self::Message(m) | Self::NotOwner(m) => f.write_str(m),
             Self::CheckAnyFailure { .. } => f.write_str("You do not have permission to run this command."),

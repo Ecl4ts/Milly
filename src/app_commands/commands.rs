@@ -10,13 +10,14 @@ use serde_json::{Value, json};
 use super::checks::{Check, IntoCheck};
 use super::errors::{AppCommandError, CheckFailure};
 use super::models::{Choice, Number};
-use super::namespace::{self, Namespace, OptionValue};
+use super::namespace::{self, Namespace};
 use super::transformers::{AutocompleteFn, ParameterInfo, SlashParameter};
 use super::translator::{
-    AnyTranslator, TranslationContext, TranslationContextData as Data, TranslationContextLocation as Location,
-    locale_str,
+    AnyTranslator, TranslationContext, TranslationContextData as Data,
+    TranslationContextLocation as Location, locale_str,
 };
 use super::tree::CommandTree;
+use super::tree::IntoAppCommand;
 use crate::enums::{AppCommandOptionType, AppCommandType, ChannelType};
 use crate::errors::{Error, Result};
 use crate::events::guarded;
@@ -59,7 +60,8 @@ pub(crate) fn validate_name(name: &str) -> Result<()> {
 }
 
 /// The first paragraph of a doc comment on one line, cut at a word if it is too long for Discord.
-pub(crate) fn shorten(text: &str) -> String {
+#[doc(hidden)]
+pub fn shorten(text: &str) -> String {
     let words =
         text.trim_start().lines().take_while(|line| !line.trim().is_empty()).flat_map(str::split_whitespace);
     let (mut result, mut length) = (String::new(), 0);
@@ -199,7 +201,12 @@ struct Core {
 }
 
 impl Core {
-    fn new(name: locale_str, description: locale_str, module: &'static str, function: Option<TypeId>) -> Self {
+    fn new(
+        name: locale_str,
+        description: locale_str,
+        module: &'static str,
+        function: Option<TypeId>,
+    ) -> Self {
         Self {
             attrs: RwLock::new(Attrs {
                 name,
@@ -237,8 +244,9 @@ impl Core {
         let installs = Partial::merged(attrs.allowed_installs, tree.allowed_installs().map(|c| c.value()));
         payload["nsfw"] = attrs.nsfw.into();
         payload["dm_permission"] = (!attrs.guild_only).into();
-        payload["default_member_permissions"] =
-            attrs.default_permissions.map_or(Value::Null, |permissions| permissions.value().to_string().into());
+        payload["default_member_permissions"] = attrs
+            .default_permissions
+            .map_or(Value::Null, |permissions| permissions.value().to_string().into());
         payload["contexts"] = json!(contexts.map(|bits| AppCommandContext::from_value(bits).to_array()));
         payload["integration_types"] =
             json!(installs.map(|bits| AppInstallationType::from_value(bits).to_array()));
@@ -279,7 +287,11 @@ impl Core {
 }
 
 /// Runs an error handler and logs what goes wrong inside it.
-async fn call_handler(handler: &AppErrorHandler, interaction: &Interaction, error: &AppCommandError) -> Result<()> {
+async fn call_handler(
+    handler: &AppErrorHandler,
+    interaction: &Interaction,
+    error: &AppCommandError,
+) -> Result<()> {
     guarded(handler(interaction.clone(), error.clone())).await
 }
 
@@ -431,7 +443,9 @@ macro_rules! checked {
             ) where
                 Fut: Future<Output = Result<()>> + Send + 'static,
             {
-                self.set_error_handler(Arc::new(move |interaction, error| Box::pin(handler(interaction, error))));
+                self.set_error_handler(Arc::new(move |interaction, error| {
+                    Box::pin(handler(interaction, error))
+                }));
             }
 
             /// The checks that must pass before the command runs.
@@ -499,14 +513,19 @@ impl ParameterData {
     }
 
     #[must_use]
-    pub fn default<T: Send + Sync + 'static>(mut self, default: impl Fn() -> T + Send + Sync + 'static) -> Self {
+    pub fn default<T: Send + Sync + 'static>(
+        mut self,
+        default: impl Fn() -> T + Send + Sync + 'static,
+    ) -> Self {
         self.default = Some(Arc::new(move || Box::new(default())));
         self
     }
 
     pub fn choices(mut self, choices: impl IntoIterator<Item = Choice>) -> Result<Self> {
         if !is_text_or_number(self.info.type_) {
-            return Err(Error::type_("choices are only supported for integer, string, or number option types"));
+            return Err(Error::type_(
+                "choices are only supported for integer, string, or number option types",
+            ));
         }
         let choices: Vec<_> = choices.into_iter().collect();
         if choices.iter().any(|choice| choice.value.option_type() != self.info.type_) {
@@ -700,7 +719,10 @@ impl Command {
         let params = self.0.params.read();
         let mut order: Vec<usize> = (0..params.len()).collect();
         order.sort_by_key(|index| !params[*index].required());
-        order.into_iter().map(|index| Parameter { command: self.clone(), data: params[index].clone() }).collect()
+        order
+            .into_iter()
+            .map(|index| Parameter { command: self.clone(), data: params[index].clone() })
+            .collect()
     }
 
     /// The parameter whose function argument has this name, even if it was renamed for users.
@@ -736,7 +758,11 @@ impl Command {
         payload
     }
 
-    async fn translated(&self, tree: &CommandTree, translator: &AnyTranslator) -> Result<Value, AppCommandError> {
+    async fn translated(
+        &self,
+        tree: &CommandTree,
+        translator: &AnyTranslator,
+    ) -> Result<Value, AppCommandError> {
         let mut payload = self.to_dict(tree);
         let data = || Data::Command(self.clone());
         let context = TranslationContext::new(Location::CommandName, data());
@@ -790,7 +816,8 @@ impl Command {
         for param in params {
             let value = match (namespace.get(param.display_name()), &param.default, param.info.missing) {
                 (Some(value), ..) => {
-                    let convert = (param.info.convert)(interaction.clone(), value.clone(), param.info.choices);
+                    let convert =
+                        (param.info.convert)(interaction.clone(), value.clone(), param.info.choices);
                     // A panic in a transformer must not take the interaction down.
                     match guarded(async move { Ok(convert.await) }).await {
                         Ok(value) => value?,
@@ -813,7 +840,10 @@ impl Command {
         self.0.core.on_error.read().is_some()
             || self.parent().is_some_and(|parent| {
                 let above = parent.parent();
-                [Some(parent), above].into_iter().flatten().any(|group| group.0.core.on_error.read().is_some())
+                [Some(parent), above]
+                    .into_iter()
+                    .flatten()
+                    .any(|group| group.0.core.on_error.read().is_some())
             })
             || self.binding().is_some_and(|cog| cog.has_app_command_error_handler())
     }
@@ -870,7 +900,10 @@ pub struct Parameter {
 
 impl fmt::Debug for Parameter {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Parameter").field("name", &self.name()).field("type", &self.type_()).finish_non_exhaustive()
+        f.debug_struct("Parameter")
+            .field("name", &self.name())
+            .field("type", &self.type_())
+            .finish_non_exhaustive()
     }
 }
 
@@ -1169,8 +1202,8 @@ impl Group {
     ///
     /// [`CommandAlreadyRegistered`](AppCommandError::CommandAlreadyRegistered) if the name is taken, or a
     /// `ValueError` if the group is full or would be nested too deeply.
-    pub fn add_command(&self, command: impl Into<AnyCommand>) -> Result<()> {
-        self.insert(command.into(), false)
+    pub fn add_command<M>(&self, command: impl IntoAppCommand<M>) -> Result<()> {
+        self.insert(command.into_app_command()?, false)
     }
 
     /// Adds a command or a group in place of one with the same name.
@@ -1178,8 +1211,8 @@ impl Group {
     /// # Errors
     ///
     /// The group is full, or the command would be nested too deeply.
-    pub fn replace_command(&self, command: impl Into<AnyCommand>) -> Result<()> {
-        self.insert(command.into(), true)
+    pub fn replace_command<M>(&self, command: impl IntoAppCommand<M>) -> Result<()> {
+        self.insert(command.into_app_command()?, true)
     }
 
     fn insert(&self, command: AnyCommand, override_: bool) -> Result<()> {
@@ -1211,7 +1244,9 @@ impl Group {
             let existing = children.iter().position(|child| child.name() == name);
             match existing {
                 Some(index) if override_ => children[index] = command.clone(),
-                Some(_) => return Err(AppCommandError::CommandAlreadyRegistered { name, guild_id: None }.into()),
+                Some(_) => {
+                    return Err(AppCommandError::CommandAlreadyRegistered { name, guild_id: None }.into());
+                }
                 None if children.len() >= MAX_CHILDREN => {
                     return Err(Error::value("maximum number of child commands exceeded"));
                 }
@@ -1249,7 +1284,11 @@ impl Group {
         payload
     }
 
-    async fn translated(&self, tree: &CommandTree, translator: &AnyTranslator) -> Result<Value, AppCommandError> {
+    async fn translated(
+        &self,
+        tree: &CommandTree,
+        translator: &AnyTranslator,
+    ) -> Result<Value, AppCommandError> {
         let mut payload = self.to_dict(tree);
         let data = || Data::Group(self.clone());
         let context = TranslationContext::new(Location::GroupName, data());
@@ -1273,10 +1312,13 @@ impl Group {
 #[derive(Clone)]
 pub struct ContextMenu(Arc<ContextMenuInner>);
 
+/// Gives `None` if the target is not what the function wants.
+type MenuCallback = Arc<dyn Fn(Interaction, Target) -> Option<BoxFuture<'static, Result<()>>> + Send + Sync>;
+
 struct ContextMenuInner {
     core: Core,
     type_: AppCommandType,
-    callback: Arc<dyn Fn(Interaction, Target) -> Option<BoxFuture<'static, Result<()>>> + Send + Sync>,
+    callback: MenuCallback,
 }
 
 common!(ContextMenu: nsfw guild_only default_permissions allowed_contexts allowed_installs extras guild_ids
@@ -1407,7 +1449,11 @@ impl ContextMenu {
         payload
     }
 
-    async fn translated(&self, tree: &CommandTree, translator: &AnyTranslator) -> Result<Value, AppCommandError> {
+    async fn translated(
+        &self,
+        tree: &CommandTree,
+        translator: &AnyTranslator,
+    ) -> Result<Value, AppCommandError> {
         let mut payload = self.to_dict(tree);
         if let Some(name) = self.locale_name() {
             let context = TranslationContext::new(Location::CommandName, Data::ContextMenu(self.clone()));

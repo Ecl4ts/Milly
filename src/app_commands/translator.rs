@@ -263,11 +263,13 @@ impl AnyTranslator {
         context: &TranslationContext,
     ) -> Result<Option<String>, AppCommandError> {
         self.0.translate(string, locale, context).await.map_err(|error| match error {
-            Error::AppCommandError(error) if matches!(*error, AppCommandError::TranslationError { .. }) => *error,
+            Error::AppCommandError(error) if matches!(*error, AppCommandError::TranslationError { .. }) => {
+                *error
+            }
             original => AppCommandError::TranslationError {
-                string: string.clone(),
+                string: string.clone().into(),
                 locale,
-                context: context.clone(),
+                context: context.clone().into(),
                 original: Arc::new(original),
             },
         })

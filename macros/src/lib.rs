@@ -1,6 +1,7 @@
 //! Attribute and derive macros for `discordpy-rs`. Use them through that crate, not directly.
 #![deny(missing_docs)]
 
+mod app;
 mod args;
 mod cog;
 mod command;
@@ -131,7 +132,25 @@ pub fn commands_cog(args: TokenStream, item: TokenStream) -> TokenStream {
                 .into();
         }
     };
-    cog::cog(args.into(), block).unwrap_or_else(|error| error.to_compile_error()).into()
+    cog::cog(args.into(), block, false).unwrap_or_else(|error| error.to_compile_error()).into()
+}
+
+/// Turns an `impl` block into a cog whose application commands form one group, like
+/// `commands.GroupCog`.
+///
+/// Takes the arguments of `#[commands::cog]` and `group_name`, `group_description`, `group_nsfw`,
+/// `group_auto_locale_strings` and `group_extras`. The group is named after the cog by default.
+#[proc_macro_attribute]
+pub fn commands_group_cog(args: TokenStream, item: TokenStream) -> TokenStream {
+    let block = match syn::parse::<syn::ItemImpl>(item) {
+        Ok(block) => block,
+        Err(error) => {
+            return syn::Error::new(error.span(), "`#[commands::group_cog]` goes on an `impl` block")
+                .to_compile_error()
+                .into();
+        }
+    };
+    cog::cog(args.into(), block, true).unwrap_or_else(|error| error.to_compile_error()).into()
 }
 
 /// Defines attributes that `#[commands::cog]` reads; on their own they are a mistake.
@@ -215,6 +234,130 @@ modifiers! {
 #[proc_macro_attribute]
 pub fn bot_error(args: TokenStream, item: TokenStream) -> TokenStream {
     expand(args, item, "error", "None", command::error)
+}
+
+/// Turns a function into a slash command of every `commands::Bot`, like `@bot.tree.command()`.
+///
+/// The first parameter is the interaction, and the others are the options. `parent` puts the command
+/// into a group, and `guild` or `guilds` makes it a command of certain servers.
+#[proc_macro_attribute]
+pub fn tree_command(args: TokenStream, item: TokenStream) -> TokenStream {
+    expand(args, item, "command", "Bot", app::command)
+}
+
+/// Turns a function into a slash command that is added with `tree.add_command` or
+/// `group.add_command`, like `@app_commands.command()`. In a cog or a group, it goes on a method.
+#[proc_macro_attribute]
+pub fn app_command(args: TokenStream, item: TokenStream) -> TokenStream {
+    expand(args, item, "command", "None", app::command)
+}
+
+/// Turns a function into a context menu of every `commands::Bot`, like `@bot.tree.context_menu()`.
+///
+/// It takes the interaction and what was clicked: a `Message`, `Member`, `User` or `MemberOrUser`.
+#[proc_macro_attribute]
+pub fn tree_context_menu(args: TokenStream, item: TokenStream) -> TokenStream {
+    expand(args, item, "context_menu", "Bot", app::context_menu)
+}
+
+/// Turns a function into a context menu that is added with `tree.add_command`, like
+/// `@app_commands.context_menu()`.
+#[proc_macro_attribute]
+pub fn app_context_menu(args: TokenStream, item: TokenStream) -> TokenStream {
+    expand(args, item, "context_menu", "None", app::context_menu)
+}
+
+/// Handles the errors of all application commands, like `@bot.tree.error`. With an argument, handles
+/// those of one command, like `@ping.error`: `#[bot::tree::error(ping)]`.
+#[proc_macro_attribute]
+pub fn tree_error(args: TokenStream, item: TokenStream) -> TokenStream {
+    expand(args, item, "error", "Bot", app::error)
+}
+
+/// Handles the errors of one application command, like `@ping.error`: `#[app_commands::error(ping)]`.
+#[proc_macro_attribute]
+pub fn app_error(args: TokenStream, item: TokenStream) -> TokenStream {
+    expand(args, item, "error", "None", app::error)
+}
+
+/// Turns an `impl` block into a group of slash commands, like a subclass of `app_commands.Group`.
+///
+/// The methods with `#[app_commands::command]` become its commands. The methods `interaction_check`
+/// and `on_error` are its hooks. Without `name`, the group has the name of the type in `kebab-case`.
+///
+/// In a cog or a group, it goes on a function without parameters that makes a group for the
+/// `parent` argument of the other commands there.
+#[proc_macro_attribute]
+pub fn app_group(args: TokenStream, item: TokenStream) -> TokenStream {
+    match syn::parse::<syn::ItemImpl>(item.clone()) {
+        Ok(block) => app::group(args.into(), block).unwrap_or_else(|error| error.to_compile_error()).into(),
+        Err(_) => func::recover(item.into(), &app::stray_group()).into(),
+    }
+}
+
+/// Defines the attributes that go below `#[bot::tree::command]`, which reads them.
+macro_rules! app_modifiers {
+    ($($(#[$doc:meta])* $ident:ident = $name:literal;)*) => {$(
+        $(#[$doc])*
+        #[proc_macro_attribute]
+        pub fn $ident(args: TokenStream, item: TokenStream) -> TokenStream {
+            let item = proc_macro2::TokenStream::from(item);
+            app::modifier($name, args.into(), &item)
+                .unwrap_or_else(|error| func::recover(item, &error))
+                .into()
+        }
+    )*};
+}
+app_modifiers! {
+    /// Describes options: `#[app_commands::describe(member = "Who to greet")]`. On a parameter, it is
+    /// `#[describe("Who to greet")]`.
+    app_describe = "describe";
+    /// Gives options another name in Discord: `#[app_commands::rename(member = "who")]`. On a parameter,
+    /// it is `#[rename("who")]`.
+    app_rename = "rename";
+    /// Lets the user pick from up to 25 values: `#[app_commands::choices(fruit = [...])]`, or
+    /// `#[choices([...])]` on a parameter.
+    app_choices = "choices";
+    /// Suggests values while the user types: `#[app_commands::autocomplete(fruit = fruits)]`, or
+    /// `#[autocomplete(fruits)]` on a parameter.
+    app_autocomplete = "autocomplete";
+    /// Lets a command run only if a function allows it: `#[app_commands::check(is_me)]`.
+    app_check = "check";
+    /// Only for members with a role, given by name or ID.
+    app_has_role = "has_role";
+    /// Only for members with one of these roles.
+    app_has_any_role = "has_any_role";
+    /// Only for members with these permissions in the channel:
+    /// `#[app_commands::checks::has_permissions(manage_messages)]`.
+    app_has_permissions = "has_permissions";
+    /// Only if the bot has these permissions in the channel.
+    app_bot_has_permissions = "bot_has_permissions";
+    /// Limits how often a command can be used: `#[app_commands::checks::cooldown(1, 10.0)]` is once in
+    /// 10 seconds for each user. `key` groups the uses in another way, and `key = None` is one cooldown
+    /// for everybody.
+    app_cooldown = "cooldown";
+    /// Like `cooldown`, with a function that picks the cooldown for each use.
+    app_dynamic_cooldown = "dynamic_cooldown";
+    /// Makes the command one of these servers only: `#[app_commands::guilds(MY_GUILD)]`.
+    app_guilds = "guilds";
+    /// Only in servers. Discord enforces it.
+    app_guild_only = "guild_only";
+    /// Only in direct messages with the bot. Discord enforces it.
+    app_dm_only = "dm_only";
+    /// Only in group chats and in direct messages between users. Discord enforces it.
+    app_private_channel_only = "private_channel_only";
+    /// Where the command can be used: `#[app_commands::allowed_contexts(guilds, dms)]`.
+    app_allowed_contexts = "allowed_contexts";
+    /// The command is there where the app is installed to a server.
+    app_guild_install = "guild_install";
+    /// The command is there for users who installed the app to their account.
+    app_user_install = "user_install";
+    /// The kinds of installs the command is there for: `#[app_commands::allowed_installs(guilds, users)]`.
+    app_allowed_installs = "allowed_installs";
+    /// The permissions members need to see the command, unless a server changes it:
+    /// `#[app_commands::default_permissions(manage_messages)]`. None at all means administrators only.
+    /// Servers can change this, so use `checks::has_permissions` for what must not happen.
+    app_default_permissions = "default_permissions";
 }
 
 /// Turns an `impl` block into a view: functions with `#[ui::button]` and the like become its items,

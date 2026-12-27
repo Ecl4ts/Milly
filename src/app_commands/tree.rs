@@ -3,7 +3,7 @@
 use std::any::TypeId;
 use std::collections::BTreeMap;
 use std::fmt;
-use std::sync::{Arc};
+use std::sync::Arc;
 
 use serde_json::Value;
 
@@ -237,7 +237,9 @@ impl TreeInner {
     fn list(&self, guild_id: Option<u64>, type_: Option<AppCommandType>) -> Vec<AnyCommand> {
         let mut found = Vec::new();
         if !is_menu(type_) {
-            found.extend(self.commands.read().get(&guild_id).into_iter().flat_map(|all| all.values().cloned()));
+            found.extend(
+                self.commands.read().get(&guild_id).into_iter().flat_map(|all| all.values().cloned()),
+            );
         }
         if type_ != Some(AppCommandType::ChatInput) {
             let menus = self.context_menus.read();
@@ -534,7 +536,7 @@ impl CommandTree {
     }
 
     /// Runs the command of an interaction in a task of its own.
-    pub(crate) fn from_interaction(self, interaction: Interaction) {
+    pub(crate) fn handle(self, interaction: Interaction) {
         tokio::spawn(async move {
             if let Err(error) = self.call(&interaction).await {
                 self.dispatch_error(&interaction, error).await;
@@ -695,7 +697,8 @@ impl FetchCommands {
         let application_id = crate::emoji::application_id(&self.state)?;
         let data: Vec<AppCommandData> = match self.guild {
             None => {
-                let route = route!(GET "/applications/{application_id}/commands", application_id = application_id);
+                let route =
+                    route!(GET "/applications/{application_id}/commands", application_id = application_id);
                 self.state.http.request(route).await?
             }
             Some(guild_id) => {
@@ -826,7 +829,8 @@ impl SyncCommands {
         let body = Value::Array(payload);
         let result: Result<Vec<AppCommandData>> = match self.guild {
             None => {
-                let route = route!(PUT "/applications/{application_id}/commands", application_id = application_id);
+                let route =
+                    route!(PUT "/applications/{application_id}/commands", application_id = application_id);
                 state.http.request(route.body(body)).await
             }
             Some(guild_id) => {

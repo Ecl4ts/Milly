@@ -5,6 +5,7 @@ use quote::{ToTokens, format_ident, quote, quote_spanned};
 use syn::spanned::Spanned;
 use syn::{Attribute, Error, Expr, ExprLit, Ident, ItemFn, Lit, LitStr, Meta, Path, Result, parse_quote};
 
+use crate::app::is_app;
 use crate::args::{Args, lit_str};
 use crate::events;
 use crate::func::{Function, Param, parse_item, prepare, register, type_name};
@@ -41,16 +42,16 @@ const GROUP_FLAGS: &[&str] = &["invoke_without_command", "case_insensitive"];
 /// The arguments of `command` that are neither flags nor about its place.
 const VALUES: &[&str] = &["aliases", "help", "brief", "usage", "description", "extras"];
 
-fn last_name(attr: &Attribute) -> String {
+pub fn last_name(attr: &Attribute) -> String {
     attr.path().segments.last().map(|segment| segment.ident.to_string()).unwrap_or_default()
 }
 
 pub fn is_command(attr: &Attribute) -> bool {
-    COMMANDS.contains(&last_name(attr).as_str())
+    !is_app(attr) && COMMANDS.contains(&last_name(attr).as_str())
 }
 
 pub fn is_modifier(attr: &Attribute) -> bool {
-    MODIFIERS.contains(&last_name(attr).as_str())
+    !is_app(attr) && MODIFIERS.contains(&last_name(attr).as_str())
 }
 
 /// Takes the attributes that belong to the command off the function.
@@ -69,17 +70,29 @@ pub fn attribute_args(attr: &Attribute) -> Result<Args> {
 /// An attribute such as `#[commands::guild_only]` that is above `#[bot::command]` and so is expanded
 /// first. Moves it and its neighbours below, where `command` reads them.
 pub fn modifier(name: &str, args: TokenStream, item: &TokenStream) -> Result<TokenStream> {
-    let mut function = parse_item(item, name)?;
-    let Some(command) = function.attrs.iter().position(is_command) else {
-        return Err(Error::new(
-            proc_macro2::Span::call_site(),
-            format!(
-                "`{name}` changes a command, so it goes below `#[bot::command]` or `#[commands::command]`"
-            ),
-        ));
-    };
     let ident = format_ident!("{name}");
-    let mut moved: Vec<Attribute> = vec![parse_quote!(#[#ident(#args)])];
+    move_modifier(
+        parse_quote!(#[#ident(#args)]),
+        item,
+        is_command,
+        is_modifier,
+        "a command, so it goes below `#[bot::command]` or `#[commands::command]`",
+    )
+}
+
+pub fn move_modifier(
+    attr: Attribute,
+    item: &TokenStream,
+    is_command: fn(&Attribute) -> bool,
+    is_modifier: fn(&Attribute) -> bool,
+    what: &str,
+) -> Result<TokenStream> {
+    let name = last_name(&attr);
+    let mut function = parse_item(item, &name)?;
+    let Some(command) = function.attrs.iter().position(is_command) else {
+        return Err(Error::new(proc_macro2::Span::call_site(), format!("`{name}` changes {what}")));
+    };
+    let mut moved = vec![attr];
     let mut index = 0;
     for _ in 0..command {
         if is_modifier(&function.attrs[index]) {
@@ -92,7 +105,7 @@ pub fn modifier(name: &str, args: TokenStream, item: &TokenStream) -> Result<Tok
     Ok(function.into_token_stream())
 }
 
-fn attr_expr(attr: &Attribute) -> Result<Expr> {
+pub fn attr_expr(attr: &Attribute) -> Result<Expr> {
     attr.parse_args::<Expr>().map_err(|error| {
         let name = attr.path().to_token_stream();
         Error::new(error.span(), format!("`#[{name}(...)]` needs a value"))
@@ -235,7 +248,7 @@ pub fn error_handler(function: &Function, callee: Callee<'_>) -> Result<TokenStr
 }
 
 /// `manage_messages, kick_members = false` as a `PermissionOverwrite`.
-fn permissions(args: &Args) -> Result<TokenStream> {
+pub fn permissions(args: &Args) -> Result<TokenStream> {
     let mut out = quote!(::discord::PermissionOverwrite::new());
     for expr in &args.positional {
         match expr {
@@ -257,7 +270,7 @@ fn permissions(args: &Args) -> Result<TokenStream> {
 }
 
 /// The arguments of an attribute in the order of the names, given by position or by name.
-fn ordered(args: &Args, names: &[&str], required: usize, attr: &Attribute) -> Result<Vec<Option<Expr>>> {
+pub fn ordered(args: &Args, names: &[&str], required: usize, attr: &Attribute) -> Result<Vec<Option<Expr>>> {
     let attribute = last_name(attr);
     args.finish(names, &attribute)?;
     if let Some(extra) = args.positional.get(names.len()) {

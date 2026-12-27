@@ -163,6 +163,7 @@ pub fn recover(tokens: TokenStream, error: &Error) -> TokenStream {
         }
     }
     crate::command::take_modifiers(&mut item.attrs);
+    crate::app::strip(&mut item.attrs);
     if item.sig.asyncness.is_some() {
         add_result(&mut item.sig.output, &mut item.block);
     }

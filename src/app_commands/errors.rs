@@ -40,11 +40,11 @@ pub enum AppCommandError {
     /// The translator raised an error.
     TranslationError {
         /// The text that was to be translated.
-        string: locale_str,
+        string: Box<locale_str>,
         /// The language it was to be translated to.
         locale: Locale,
         /// Where the text is used.
-        context: TranslationContext,
+        context: Box<TranslationContext>,
         /// The error of the translator.
         original: Arc<Error>,
     },
@@ -173,7 +173,7 @@ impl AppCommandError {
 
 enum Object {
     Command(AnyCommand),
-    Parameter(Parameter),
+    Parameter(Box<Parameter>),
 }
 
 fn message(error: &Value) -> &str {
@@ -201,8 +201,12 @@ fn command_error(index: &str, inner: &Value, objects: &[Object], lines: &mut Vec
     };
     let (text, children) = match object {
         Object::Command(AnyCommand::Command(command)) => (
-            format!("command '{}' defined in function '{}'", command.qualified_name(), command.function_name()),
-            command.parameters().into_iter().map(Object::Parameter).collect(),
+            format!(
+                "command '{}' defined in function '{}'",
+                command.qualified_name(),
+                command.function_name()
+            ),
+            command.parameters().into_iter().map(|parameter| Object::Parameter(parameter.into())).collect(),
         ),
         Object::Command(AnyCommand::Group(group)) => (
             format!("group '{}' defined in module '{}'", group.qualified_name(), group.module()),
@@ -308,7 +312,11 @@ impl fmt::Display for CheckFailure {
                 permissions(missing_permissions)
             ),
             Self::BotMissingPermissions { missing_permissions } => {
-                write!(f, "Bot requires {} permission(s) to run this command.", permissions(missing_permissions))
+                write!(
+                    f,
+                    "Bot requires {} permission(s) to run this command.",
+                    permissions(missing_permissions)
+                )
             }
             Self::CommandOnCooldown { retry_after, .. } => {
                 write!(f, "You are on cooldown. Try again in {retry_after:.2}s")

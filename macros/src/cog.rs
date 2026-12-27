@@ -4,16 +4,18 @@ use proc_macro2::TokenStream;
 use quote::{format_ident, quote, quote_spanned};
 use syn::spanned::Spanned;
 use syn::{
-    Attribute, Error, Expr, FnArg, Ident, ImplItem, ImplItemFn, ItemFn, ItemImpl, Meta, ReceiverKind, Result,
-    ReturnType,
+    Attribute, Error, Expr, FnArg, Ident, ImplItem, ImplItemFn, ItemFn, ItemImpl, LitStr, ReceiverKind,
+    Result, ReturnType,
 };
 
+use crate::app;
 use crate::args::Args;
-use crate::command::{self, Callee, attribute_args, finish_attrs, is_command};
+use crate::command::{self, Callee, attribute_args, finish_attrs, is_command, last_name};
 use crate::events;
 use crate::func::{Function, add_result, doc_comment, prepare};
 
 const CONTEXT: &str = "ctx: Context";
+const INTERACTION: &str = "interaction: Interaction";
 
 /// The special methods: name, what they take, and whether they answer yes or no.
 const HOOKS: &[(&str, &[&str], bool)] = &[
@@ -25,17 +27,15 @@ const HOOKS: &[(&str, &[&str], bool)] = &[
     ("cog_command_error", &[CONTEXT, "error: CommandError"], false),
     ("cog_before_invoke", &[CONTEXT], false),
     ("cog_after_invoke", &[CONTEXT], false),
+    ("interaction_check", &[INTERACTION], true),
+    ("cog_app_command_error", &[INTERACTION, "error: AppCommandError"], false),
 ];
 
 /// Attributes that belong to another command of the cog, which is their argument.
 const RELATED: &[&str] = &["error", "before_invoke", "after_invoke"];
 
-fn last_name(attr: &Attribute) -> String {
-    attr.path().segments.last().map(|segment| segment.ident.to_string()).unwrap_or_default()
-}
-
 /// Splits off the receiver, so that the method can be read like a function.
-fn without_receiver(method: &ImplItemFn, what: &str) -> Result<(FnArg, ItemFn)> {
+pub fn without_receiver(method: &ImplItemFn, what: &str) -> Result<(FnArg, ItemFn)> {
     let shared = method.sig.receiver().is_some_and(
         |receiver| matches!(&receiver.kind, ReceiverKind::Reference(_, _, mutability) if mutability.is_none()),
     );
@@ -62,14 +62,14 @@ fn without_receiver(method: &ImplItemFn, what: &str) -> Result<(FnArg, ItemFn)> 
 }
 
 /// Reads the method, and writes it back without the attributes on its parameters.
-fn read(method: &mut ImplItemFn, what: &str) -> Result<Function> {
+pub fn read(method: &mut ImplItemFn, what: &str) -> Result<Function> {
     let (receiver, item) = without_receiver(method, what)?;
     let function = prepare(item, what)?;
     write(method, &receiver, &function);
     Ok(function)
 }
 
-fn write(method: &mut ImplItemFn, receiver: &FnArg, function: &Function) {
+pub fn write(method: &mut ImplItemFn, receiver: &FnArg, function: &Function) {
     let ItemFn { attrs, sig, block, .. } = function.item.clone();
     method.attrs = attrs;
     method.sig = sig;
@@ -77,8 +77,8 @@ fn write(method: &mut ImplItemFn, receiver: &FnArg, function: &Function) {
     method.block = *block;
 }
 
-#[derive(Default)]
 struct Parts {
+    app: app::Parts,
     /// The variable of each command and the expression that builds it.
     commands: Vec<(Ident, TokenStream)>,
     /// Parent and child.
@@ -89,12 +89,12 @@ struct Parts {
     hooks: Vec<TokenStream>,
 }
 
-fn variable(ident: &Ident) -> Ident {
+pub fn variable(ident: &Ident) -> Ident {
     format_ident!("__command_{ident}", span = ident.span())
 }
 
 /// The name of another command of the same cog.
-fn sibling(expr: &Expr, commands: &[Ident]) -> Result<Ident> {
+pub fn sibling(expr: &Expr, commands: &[Ident]) -> Result<Ident> {
     let name = match expr {
         Expr::Path(path) => path.path.segments.last().map(|segment| segment.ident.clone()),
         _ => None,
@@ -136,6 +136,8 @@ fn hook(method: &mut ImplItemFn) -> Result<Option<TokenStream>> {
     }
     let types = params.iter().map(|param| match *param {
         CONTEXT => quote!(::discord::ext::commands::Context),
+        INTERACTION => quote!(::discord::Interaction),
+        "error: AppCommandError" => quote!(::discord::app_commands::AppCommandError),
         "bot: Bot" => quote!(::discord::ext::commands::Bot),
         _ => quote!(::discord::ext::commands::CommandError),
     });
@@ -148,15 +150,18 @@ fn hook(method: &mut ImplItemFn) -> Result<Option<TokenStream>> {
         ),
         false => (quote!(()), quote!(::discord::__private::IntoHandlerResult::into_handler_result(__result))),
     };
-    let handles_errors = (name == "cog_command_error").then(|| {
-        quote!(
-            fn has_error_handler(&self) -> bool {
+    let handles_errors = match name.as_str() {
+        "cog_command_error" => Some(format_ident!("has_error_handler")),
+        "cog_app_command_error" => Some(format_ident!("has_app_command_error_handler")),
+        _ => None,
+    }
+    .into_iter();
+    Ok(Some(quote! {
+        #(
+            fn #handles_errors(&self) -> bool {
                 true
             }
-        )
-    });
-    Ok(Some(quote! {
-        #handles_errors
+        )*
         #[allow(unused_variables)]
         async fn #ident(#receiver, #(#names: #types),*) -> ::discord::Result<#output> {
             let __result = Self::#ident(self, #(#used),*).await;
@@ -176,6 +181,12 @@ fn method(
     let name = ident.to_string();
     let callee = Callee::Method(&ident);
 
+    if method.attrs.iter().any(app::is_command) {
+        special_name(&name, self_name, &ident)?;
+    }
+    if parts.app.method(method)? {
+        return Ok(());
+    }
     if let Some(index) = method.attrs.iter().position(is_command) {
         special_name(&name, self_name, &ident)?;
         let attr = method.attrs.remove(index);
@@ -234,7 +245,8 @@ fn method(
     Ok(())
 }
 
-pub fn cog(args: TokenStream, mut block: ItemImpl) -> Result<TokenStream> {
+/// `is_group`: `#[commands::group_cog]`, whose application commands are in a group.
+pub fn cog(args: TokenStream, mut block: ItemImpl, is_group: bool) -> Result<TokenStream> {
     let args = Args::parse(args)?;
     let mut defaults = None;
     let mut rest = Args { positional: Vec::new(), named: args.named };
@@ -250,7 +262,20 @@ pub fn cog(args: TokenStream, mut block: ItemImpl) -> Result<TokenStream> {
             _ => rest.positional.push(expr),
         }
     }
-    rest.finish(&["name", "description"], "cog")?;
+    let mut group = Args { positional: Vec::new(), named: Vec::new() };
+    if is_group {
+        rest.name_flags(&["group_nsfw", "group_auto_locale_strings"]);
+        for (name, value) in std::mem::take(&mut rest.named) {
+            match name.to_string().strip_prefix("group_") {
+                Some("name" | "description" | "nsfw" | "auto_locale_strings" | "extras") => {
+                    let short = Ident::new(&name.to_string()["group_".len()..], name.span());
+                    group.named.push((short, value));
+                }
+                _ => rest.named.push((name, value)),
+            }
+        }
+    }
+    rest.finish(&["name", "description"], if is_group { "group_cog" } else { "cog" })?;
     if let Some((path, _)) = &block.trait_ {
         return Err(Error::new(path.span(), "`#[commands::cog]` goes on `impl MyCog`, without a trait"));
     }
@@ -263,20 +288,19 @@ pub fn cog(args: TokenStream, mut block: ItemImpl) -> Result<TokenStream> {
     };
     let commands: Vec<Ident> = block.items.iter().filter_map(methods).collect();
 
-    let mut parts = Parts::default();
+    let mut parts = Parts {
+        app: app::Parts::new(&block),
+        commands: Vec::new(),
+        children: Vec::new(),
+        related: Vec::new(),
+        listeners: Vec::new(),
+        hooks: Vec::new(),
+    };
     let mut errors: Option<Error> = None;
     for item in &mut block.items {
         let ImplItem::Fn(function) = item else { continue };
         if let Err(error) = method(function, &self_name, &commands, defaults.as_ref(), &mut parts) {
-            // The rest of the function is fine, so it must not cause errors of its own.
-            function.attrs.retain(|attr| matches!(attr.meta, Meta::NameValue(_)) || !is_ours(attr));
-            command::take_modifiers(&mut function.attrs);
-            for input in &mut function.sig.inputs {
-                if let FnArg::Typed(input) = input {
-                    input.attrs.clear();
-                }
-            }
-            add_result(&mut function.sig.output, &mut function.block);
+            app::recover_method(function);
             match &mut errors {
                 Some(errors) => errors.combine(error),
                 None => errors = Some(error),
@@ -297,9 +321,27 @@ pub fn cog(args: TokenStream, mut block: ItemImpl) -> Result<TokenStream> {
         Some(text) => Some(text.value()),
         None => doc_comment(&block.attrs),
     };
+    let group = match is_group {
+        true => {
+            let name = match (group.get("name"), rest.string("name")?) {
+                (Some(name), _) => quote!(#name),
+                (None, Some(name)) => quote!(#name),
+                (None, None) => {
+                    let name = LitStr::new(&app::kebab(&self_name), self_ty.span());
+                    quote!(#name)
+                }
+            };
+            let new = app::new_group(&group, &name, description.as_deref(), &mut block.attrs)?;
+            Some(quote!(__definition.group = ::core::option::Option::Some({ #new __command });))
+        }
+        false => None,
+    };
     let description =
         description.map(|text| quote!(__definition.description = ::core::option::Option::Some(#text);));
-    let Parts { commands, children, related, listeners, hooks } = parts;
+    let Parts { app, commands, children, related, listeners, hooks } = parts;
+    let app = app.define(|name| {
+        quote!(__definition.app_commands.push(::discord::app_commands::AnyCommand::from(#name.clone()));)
+    });
     let roots =
         commands.iter().map(|(name, _)| name).filter(|name| children.iter().all(|(_, child)| child != *name));
     let builds =
@@ -318,6 +360,8 @@ pub fn cog(args: TokenStream, mut block: ItemImpl) -> Result<TokenStream> {
             ) -> ::discord::Result<()> {
                 #name
                 #description
+                #group
+                #app
                 #( let __this = ::std::sync::Arc::clone(__cog); #builds )*
                 #( let __this = ::std::sync::Arc::clone(__cog); #related )*
                 #(#children)*
@@ -330,7 +374,7 @@ pub fn cog(args: TokenStream, mut block: ItemImpl) -> Result<TokenStream> {
     })
 }
 
-fn is_ours(attr: &Attribute) -> bool {
+pub fn is_ours(attr: &Attribute) -> bool {
     is_command(attr) || last_name(attr) == "listener" || RELATED.contains(&last_name(attr).as_str())
 }
 

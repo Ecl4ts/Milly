@@ -178,7 +178,10 @@ impl AppCommand {
     /// Fetches who may use this command in a guild.
     ///
     /// Fails with [`Error::NotFound`](crate::Error::NotFound) if the guild has not changed the command's permissions.
-    pub async fn fetch_permissions(&self, guild: impl crate::abc::Snowflake) -> Result<GuildAppCommandPermissions> {
+    pub async fn fetch_permissions(
+        &self,
+        guild: impl crate::abc::Snowflake,
+    ) -> Result<GuildAppCommandPermissions> {
         let (application_id, guild_id) = (self.known_application()?, guild.id());
         let route = route!(GET
             "/applications/{application_id}/guilds/{guild_id}/commands/{command_id}/permissions",
@@ -222,8 +225,14 @@ impl EditAppCommand {
         let (application_id, command_id) = (command.known_application()?, command.id);
         let mut body = JsonMap::new();
         body.opt("name", &self.name).opt("description", &self.description);
-        body.opt("default_member_permissions", &self.default_member_permissions.map(|p| p.map(|p| p.value().to_string())));
-        body.opt("options", &self.options.map(|list| list.iter().map(AppCommandOption::to_dict).collect::<Vec<_>>()));
+        body.opt(
+            "default_member_permissions",
+            &self.default_member_permissions.map(|p| p.map(|p| p.value().to_string())),
+        );
+        body.opt(
+            "options",
+            &self.options.map(|list| list.iter().map(AppCommandOption::to_dict).collect::<Vec<_>>()),
+        );
         if command.guild_id.is_none() {
             body.opt("dm_permission", &self.dm_permission);
         }
@@ -462,7 +471,9 @@ impl AppCommandOption {
             OptionData::Argument(data) => {
                 Self::Argument(Argument { parent: parent.clone(), data: data.clone() })
             }
-            OptionData::Group(data) => Self::Group(AppCommandGroup { parent: parent.clone(), data: data.clone() }),
+            OptionData::Group(data) => {
+                Self::Group(AppCommandGroup { parent: parent.clone(), data: data.clone() })
+            }
         };
         options.iter().map(option).collect()
     }
@@ -620,7 +631,7 @@ choice_values! {
 /// ```
 /// use discord::app_commands::Choice;
 ///
-/// let colours = [Choice::new("Red", 1), Choice::new("Green", 2)];
+/// let colours: [Choice; 2] = [Choice::new("Red", 1), Choice::new("Green", 2)];
 /// ```
 ///
 /// As the type of a parameter, `Choice<i64>` and `Choice<String>` tell you the name of the choice that the
@@ -651,12 +662,22 @@ impl<T: PartialEq> PartialEq for Choice<T> {
     }
 }
 
-impl Choice {
-    /// Creates a choice.
-    pub fn new(name: impl Into<locale_str>, value: impl Into<ChoiceValue>) -> Self {
-        Self { name: name.into(), value: value.into(), name_localizations: Localizations::new() }
-    }
+macro_rules! untyped_choice {
+    ($($t:ty),*) => {$(
+        impl From<Choice<$t>> for Choice {
+            fn from(choice: Choice<$t>) -> Self {
+                Self {
+                    name: choice.name,
+                    value: choice.value.into(),
+                    name_localizations: choice.name_localizations,
+                }
+            }
+        }
+    )*};
+}
+untyped_choice!(String, i64, f64);
 
+impl Choice {
     /// The choice as Discord's JSON.
     pub fn to_dict(&self) -> Value {
         let mut base = json!({"name": self.name.message, "value": self.value});
@@ -673,7 +694,11 @@ impl Choice {
         )
     }
 
-    pub(crate) async fn translated(&self, translator: &AnyTranslator, auto: bool) -> Result<Value, AppCommandError> {
+    pub(crate) async fn translated(
+        &self,
+        translator: &AnyTranslator,
+        auto: bool,
+    ) -> Result<Value, AppCommandError> {
         let mut base = self.to_dict();
         let names = translator.all(self.name.translatable(auto), &self.context()).await?;
         if !names.is_empty() {
@@ -683,7 +708,11 @@ impl Choice {
     }
 
     /// The choice in one language, for the answer to an autocomplete.
-    pub(crate) async fn translated_for(&self, translator: &AnyTranslator, locale: Locale) -> Result<Value, AppCommandError> {
+    pub(crate) async fn translated_for(
+        &self,
+        translator: &AnyTranslator,
+        locale: Locale,
+    ) -> Result<Value, AppCommandError> {
         let mut base = self.to_dict();
         if let Some(name) = self.name.translatable(false)
             && let Some(name) = translator.translate(name, locale, &self.context()).await?
@@ -695,6 +724,11 @@ impl Choice {
 }
 
 impl<T> Choice<T> {
+    /// Creates a choice.
+    pub fn new(name: impl Into<locale_str>, value: impl Into<T>) -> Self {
+        Self { name: name.into(), value: value.into(), name_localizations: Localizations::new() }
+    }
+
     /// Sets the translated names, if you do not use a translator.
     #[must_use]
     pub fn name_localizations(mut self, name_localizations: impl Into<Localizations>) -> Self {
@@ -723,7 +757,10 @@ impl<'de> Deserialize<'de> for ResolvedChannel {
             let p: ChannelPayload = serde_json::from_str(text)?;
             let extra: Extra = serde_json::from_str(text)?;
             let permissions = extra.permissions.unwrap_or(0);
-            if matches!(p.kind, ChannelType::NewsThread | ChannelType::PublicThread | ChannelType::PrivateThread) {
+            if matches!(
+                p.kind,
+                ChannelType::NewsThread | ChannelType::PublicThread | ChannelType::PrivateThread
+            ) {
                 let thread = ThreadData::from_json(text)?;
                 let data = AppCommandThreadData { permissions, guild_id: p.guild_id, thread };
                 return Ok(ResolvedChannel::Thread(Arc::new(data)));
@@ -995,8 +1032,12 @@ struct GuildPermissionsPayload {
 
 impl AppCommandPermissions {
     pub(crate) fn list(guild: &Guild, data: Vec<PermissionPayload>) -> Vec<Self> {
-        let new =
-            |p: PermissionPayload| Self { guild: guild.clone(), id: p.id, type_: p.kind, permission: p.permission };
+        let new = |p: PermissionPayload| Self {
+            guild: guild.clone(),
+            id: p.id,
+            type_: p.kind,
+            permission: p.permission,
+        };
         data.into_iter().map(new).collect()
     }
 

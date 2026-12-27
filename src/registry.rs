@@ -132,8 +132,13 @@ fn finish_app_command(command: Result<AnyCommand>) -> Result<AnyCommand> {
 /// can share, so the command may be in it already.
 fn add_app_command(tree: &CommandTree, command: AnyCommand, parent: Option<AppGroup>) -> Result<()> {
     let Some(parent) = parent else { return tree.inner.add_registered(command) };
-    if !parent.commands().iter().any(|child| child.function() == command.function()) {
-        parent.add_command(command)?;
+    let added = || parent.commands().iter().any(|child| child.function() == command.function());
+    if !added()
+        && let Err(error) = parent.add_command(&command)
+        // Another bot can have added it in between.
+        && !added()
+    {
+        return Err(error);
     }
     tree.inner.add_registered(AnyCommand::Group(parent))
 }

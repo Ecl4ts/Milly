@@ -36,7 +36,11 @@ pub async fn connect(mock: Mock, bot: Bot, guilds: Vec<Value>) -> World {
         Reply::json(data::callback(request.path.split('/').nth(2).unwrap(), 9001))
     });
     let runner = bot.clone();
-    tokio::spawn(async move { runner.start("token").await });
+    tokio::spawn(async move {
+        if let Err(error) = runner.start("token").await {
+            eprintln!("the bot stopped: {error}");
+        }
+    });
     let gateway = mock.session(guilds).await;
     World { mock, gateway, bot }
 }

@@ -154,6 +154,7 @@ pub use widget::*;
 
 #[doc(hidden)]
 pub mod __private {
+    pub use crate::app_commands::commands::{ParameterData, shorten};
     pub use crate::ext::commands::cog::CogDefinition;
     pub use crate::ext::commands::converter::CommandParameter;
     pub use crate::ext::commands::converter::{bad_literal, bad_union};

@@ -34,11 +34,11 @@ pub use discordpy_rs_macros::{
     commands_check as check, commands_check_any as check_any, commands_cog as cog,
     commands_command as command, commands_cooldown as cooldown, commands_dm_only as dm_only,
     commands_dynamic_cooldown as dynamic_cooldown, commands_error as error, commands_group as group,
-    commands_guild_only as guild_only, commands_has_any_role as has_any_role,
-    commands_has_guild_permissions as has_guild_permissions, commands_has_permissions as has_permissions,
-    commands_has_role as has_role, commands_is_nsfw as is_nsfw, commands_is_owner as is_owner,
-    commands_listener as listener, commands_max_concurrency as max_concurrency, commands_setup as setup,
-    commands_teardown as teardown,
+    commands_group_cog as group_cog, commands_guild_only as guild_only,
+    commands_has_any_role as has_any_role, commands_has_guild_permissions as has_guild_permissions,
+    commands_has_permissions as has_permissions, commands_has_role as has_role, commands_is_nsfw as is_nsfw,
+    commands_is_owner as is_owner, commands_listener as listener,
+    commands_max_concurrency as max_concurrency, commands_setup as setup, commands_teardown as teardown,
 };
 pub use errors::*;
 pub use flags::{Flag, FlagConverter, FlagValue};

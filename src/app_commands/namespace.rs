@@ -129,7 +129,11 @@ impl fmt::Debug for Namespace {
     }
 }
 
-fn option_value(interaction: &Interaction, data: &InteractionData, option: &OptionData) -> Option<OptionValue> {
+fn option_value(
+    interaction: &Interaction,
+    data: &InteractionData,
+    option: &OptionData,
+) -> Option<OptionValue> {
     let value = option.value.as_ref()?;
     match option.kind {
         AppCommandOptionType::String | AppCommandOptionType::Integer | AppCommandOptionType::Boolean => {

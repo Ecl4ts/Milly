@@ -573,7 +573,7 @@ impl ConnectionState {
         if matches!(interaction.type_, InteractionType::ApplicationCommand | InteractionType::Autocomplete)
             && let Some(tree) = CommandTree::of(self)
         {
-            tree.from_interaction(interaction.clone());
+            tree.handle(interaction.clone());
         }
         self.dispatch::<events::Interaction>(interaction);
     }

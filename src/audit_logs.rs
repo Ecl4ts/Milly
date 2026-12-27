@@ -1243,7 +1243,11 @@ impl AuditLogs {
                 let related = Arc::new(Related {
                     users: users.collect(),
                     integrations: integrations.map(|data| PartialIntegration::new(&guild, data)).collect(),
-                    app_commands: page.application_commands.into_iter().map(|data| AppCommand::new(state, data)).collect(),
+                    app_commands: page
+                        .application_commands
+                        .into_iter()
+                        .map(|data| AppCommand::new(state, data))
+                        .collect(),
                     automod_rules: rules.map(|rule| AutoModRule::new(&guild, rule)).collect(),
                     webhooks: webhooks.map(|data| Webhook::from_state(state, data)).collect(),
                 });

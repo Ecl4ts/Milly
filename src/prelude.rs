@@ -19,6 +19,13 @@ pub mod bot {
         bot_check_once as check_once, bot_command as command, bot_error as error, bot_event as event,
         bot_group as group, bot_listen as listen,
     };
+
+    /// The attributes of discord.py's `@bot.tree.…` decorators.
+    pub mod tree {
+        pub use discordpy_rs_macros::{
+            tree_command as command, tree_context_menu as context_menu, tree_error as error,
+        };
+    }
 }
 
 /// The attributes of discord.py's `@client.…` decorators.

@@ -371,7 +371,11 @@ impl AnyCog {
         self.0.object.clone().interaction_check(interaction).await
     }
 
-    pub(crate) async fn app_command_error(&self, interaction: Interaction, error: AppCommandError) -> Result<()> {
+    pub(crate) async fn app_command_error(
+        &self,
+        interaction: Interaction,
+        error: AppCommandError,
+    ) -> Result<()> {
         self.0.object.clone().app_command_error(interaction, error).await
     }
 
