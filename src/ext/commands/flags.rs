@@ -179,7 +179,7 @@ impl<T: Converter> FlagValue for Vec<T> {
     }
 }
 
-fn next_word(view: &mut StringView) -> Result<Option<String>, CommandError> {
+pub(super) fn next_word(view: &mut StringView) -> Result<Option<String>, CommandError> {
     view.skip_ws();
     if view.eof() { Ok(None) } else { Ok(view.get_quoted_word()?) }
 }

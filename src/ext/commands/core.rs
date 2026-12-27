@@ -1,7 +1,7 @@
 //! Commands and groups of commands.
 
 use std::any::TypeId;
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::ops::Deref;
 use std::sync::{Arc, OnceLock, Weak};
@@ -10,7 +10,10 @@ use super::checks::{Check, IntoCheck};
 use super::cog::{AnyCog, WeakCog};
 use super::cooldowns::{ConcurrencySlot, CooldownMapping, MaxConcurrency};
 use super::parameters::{AnyArg, Parameter, ParameterKind};
+use super::converter::Given;
 use super::{CheckFailure, CommandError, CommandRegistrationError, Context};
+use crate::app_commands::commands::ParameterData;
+use crate::app_commands::{self, AnyCommand, AppCommandError};
 use crate::errors::{Error, Result};
 use crate::events::guarded;
 use crate::internal::{BoxFuture, RwLock};
@@ -88,6 +91,24 @@ struct Inner {
     parent: RwLock<Weak<Inner>>,
     cog: RwLock<Option<WeakCog>>,
     group: OnceLock<GroupData>,
+    app: OnceLock<AppSide>,
+}
+
+/// What makes a command a hybrid command.
+struct AppSide {
+    /// Nothing with `with_app_command = false`.
+    command: Option<AnyCommand>,
+    /// The subcommand that runs a group itself, as Discord cannot call groups.
+    fallback: Option<app_commands::Command>,
+}
+
+/// A command that does not keep itself alive.
+pub(crate) struct WeakCommand(Weak<Inner>);
+
+impl WeakCommand {
+    pub(crate) fn upgrade(&self) -> Option<Command> {
+        self.0.upgrade().map(Command)
+    }
 }
 
 struct GroupData {
@@ -190,6 +211,7 @@ impl Command {
             parent: RwLock::default(),
             cog: RwLock::default(),
             group: OnceLock::new(),
+            app: OnceLock::new(),
         }))
     }
 
@@ -255,10 +277,118 @@ impl Command {
 
     pub(crate) fn set_cog(&self, cog: &AnyCog) {
         *self.0.cog.write() = Some(cog.downgrade());
+        self.app_side(|command| command.set_binding(cog));
     }
 
     pub(crate) fn unset_cog(&self) {
         *self.0.cog.write() = None;
+        self.app_side(AnyCommand::unset_binding);
+    }
+
+    fn app_side(&self, change: impl Fn(&AnyCommand)) {
+        if let Some(app) = self.0.app.get() {
+            app.command.iter().for_each(&change);
+            app.fallback.iter().for_each(|fallback| change(&fallback.into()));
+        }
+    }
+
+    fn set_app_side(&self, app: AppSide) -> Result<()> {
+        if let (Some(AnyCommand::Group(group)), Some(fallback)) = (&app.command, &app.fallback) {
+            group.add_command(fallback)?;
+        }
+        for command in app.command.iter().filter_map(AnyCommand::as_command).chain(&app.fallback) {
+            command.set_hybrid(WeakCommand(Arc::downgrade(&self.0)));
+        }
+        let _ = self.0.app.set(app);
+        Ok(())
+    }
+
+    /// Used by the macros: makes this a hybrid command. Gives the slash command that runs it, if there is one,
+    /// and the group for Discord if this is a group.
+    #[doc(hidden)]
+    pub fn __hybrid(
+        &self,
+        name: Option<app_commands::locale_str>,
+        description: Option<app_commands::locale_str>,
+        fallback: Option<app_commands::locale_str>,
+        with_app_command: bool,
+        params: impl FnOnce(&[Parameter]) -> Result<Vec<ParameterData>>,
+    ) -> Result<(Option<app_commands::Command>, Option<app_commands::Group>)> {
+        if !with_app_command {
+            self.set_app_side(AppSide { command: None, fallback: None })?;
+            return Ok((None, None));
+        }
+        let name = name.unwrap_or_else(|| self.name().into());
+        let given = |text: String| (!text.is_empty()).then(|| text.into());
+        let description = description
+            .or_else(|| given(self.description()))
+            .or_else(|| given(self.short_doc()))
+            .unwrap_or_else(|| "…".into());
+        let slash = |name| {
+            let originals = &self.0.params;
+            let params = app_commands::commands::spread_flags(params(originals)?, originals)?;
+            let (help, module) = (self.help(), self.0.module);
+            app_commands::Command::__new(
+                name,
+                Some(description.clone()),
+                help.as_deref(),
+                None,
+                module,
+                params,
+                |_, _| async { Ok(()) },
+            )
+        };
+        let (command, group, app) = if self.0.group.get().is_some() {
+            let group = app_commands::Group::new(name, description.clone());
+            group.set_module(self.0.module);
+            let fallback = fallback.map(slash).transpose()?;
+            let app = AppSide { command: Some(AnyCommand::Group(group.clone())), fallback: fallback.clone() };
+            (fallback, Some(group), app)
+        } else {
+            let command = slash(name)?;
+            let app = AppSide { command: Some((&command).into()), fallback: None };
+            (Some(command), None, app)
+        };
+        self.set_app_side(app)?;
+        Ok((command, group))
+    }
+
+    /// Whether this is a hybrid command: one made with `#[bot::hybrid_command]` or
+    /// `#[bot::hybrid_group]`, which can be called with a prefix and as a slash command.
+    pub fn is_hybrid(&self) -> bool {
+        self.0.app.get().is_some()
+    }
+
+    /// The slash command of a hybrid command, or the group of slash commands of a hybrid group.
+    /// `None` for other commands, and with `with_app_command = false`.
+    pub fn app_command(&self) -> Option<AnyCommand> {
+        self.0.app.get()?.command.clone()
+    }
+
+    /// The name of the slash command that runs a hybrid group itself.
+    pub fn fallback(&self) -> Option<String> {
+        self.0.app.get()?.fallback.as_ref().map(app_commands::Command::name)
+    }
+
+    /// Sets the function that suggests values for a parameter of a hybrid command while a user
+    /// types. `#[autocomplete(function)]` on the parameter does the same.
+    ///
+    /// # Errors
+    ///
+    /// The command has no slash command, or no such parameter, or the parameter cannot have
+    /// suggestions.
+    pub fn autocomplete<M>(&self, name: &str, callback: impl app_commands::commands::IntoAutocomplete<M>) -> Result<()> {
+        match (self.invoked_app_command(), self.as_group()) {
+            (Some(command), _) => command.autocomplete(name, callback),
+            (None, Some(_)) if self.is_hybrid() => Ok(()),
+            (None, _) => Err(Error::type_("This command does not have a registered application command")),
+        }
+    }
+
+    /// The slash command that runs this command.
+    fn invoked_app_command(&self) -> Option<&app_commands::Command> {
+        let app = self.0.app.get()?;
+        app.command.as_ref().and_then(AnyCommand::as_command).or(app.fallback.as_ref())
     }
 
     /// The name of the cog this command belongs to.
@@ -301,7 +431,18 @@ impl Command {
             parent: RwLock::default(),
             cog: RwLock::default(),
             group: OnceLock::new(),
+            app: OnceLock::new(),
         }));
+        if let Some(app) = inner.app.get() {
+            let command = app.command.as_ref().map(|command| match command {
+                AnyCommand::Command(command) => AnyCommand::Command(command.copy()),
+                AnyCommand::Group(group) => AnyCommand::Group(group.copy()),
+                menu @ AnyCommand::ContextMenu(_) => menu.clone(),
+            });
+            let fallback = app.fallback.as_ref().map(app_commands::Command::copy);
+            // It worked for the original.
+            let _ = copy.set_app_side(AppSide { command, fallback });
+        }
         if let Some(group) = self.as_group() {
             copy.__group(group.invoke_without_command(), group.command_table().is_case_insensitive());
             for child in group.commands() {
@@ -463,6 +604,59 @@ impl Command {
         Ok(())
     }
 
+    /// Gets the arguments from the options of a slash command, or from the message.
+    async fn read_arguments(&self, ctx: &Context) -> Result<()> {
+        let (Some(interaction), Some(command)) = (&ctx.interaction, self.invoked_app_command()) else {
+            return Ok(self.parse_arguments(ctx).await?);
+        };
+        let namespace = interaction.namespace();
+        let option = |name| namespace.get(&command.option_name(name)?);
+        let mut args = Arguments::default();
+        for param in &self.0.params {
+            ctx.set_current_parameter(Some(param.clone()));
+            let type_ = param.type_();
+            let given = match type_.flags {
+                Some(flags) => Given::Flags(
+                    flags
+                        .iter()
+                        .filter_map(|flag| Some((flag.name.clone(), option(flag.attribute)?)))
+                        .map(|(name, value)| Ok((name, super::hybrid::flag_texts(value)?)))
+                        .collect::<Result<_>>()?,
+                ),
+                None => match (option(param.name()), param.get_default(ctx)) {
+                    (Some(value), _) => Given::Value(value.clone()),
+                    (None, Some(default)) => {
+                        args.0.push_back((param.name(), default?));
+                        continue;
+                    }
+                    // This is how an `Option` learns that there is nothing.
+                    (None, None) if type_.optional => Given::Flags(BTreeMap::new()),
+                    (None, None) => {
+                        return Err(AppCommandError::CommandSignatureMismatch { command: command.into() }.into());
+                    }
+                },
+            };
+            ctx.set_given(given);
+            args.0.push_back((param.name(), param.transform(ctx).await?));
+        }
+        ctx.set_arguments(args);
+        Ok(())
+    }
+
+    /// Runs the command for its slash command.
+    pub(crate) async fn invoke_interaction(
+        &self,
+        ctx: &Context,
+        command: &app_commands::Command,
+    ) -> Result<(), Error> {
+        let slot = self.prepare(ctx).await?;
+        self.call(ctx, ctx.take_arguments())
+            .await
+            .map_err(|error| AppCommandError::from_invoke(&command.into(), error))?;
+        drop(slot);
+        self.call_after_hooks(ctx).await
+    }
+
     fn prepare_cooldowns(&self, ctx: &Context) -> Result<(), CommandError> {
         let Some(buckets) = self.buckets() else { return Ok(()) };
         let time = ctx.timestamp();
@@ -489,11 +683,11 @@ impl Command {
             None => None,
         };
         if self.cooldown_after_parsing() {
-            self.parse_arguments(ctx).await?;
+            self.read_arguments(ctx).await?;
             self.prepare_cooldowns(ctx)?;
         } else {
             self.prepare_cooldowns(ctx)?;
-            self.parse_arguments(ctx).await?;
+            self.read_arguments(ctx).await?;
         }
         self.call_before_hooks(ctx).await?;
         Ok(slot)
@@ -553,7 +747,15 @@ impl Command {
     }
 
     async fn run_checks(&self, ctx: &Context) -> Result<bool> {
-        if !ctx.bot.can_run(ctx, false).await? {
+        if let (Some(interaction), Some(command)) = (&ctx.interaction, self.invoked_app_command()) {
+            let bot = &ctx.bot;
+            if !bot.can_run(ctx, true).await?
+                || !bot.can_run(ctx, false).await?
+                || !command.check_can_run(interaction).await?
+            {
+                return Ok(false);
+            }
+        } else if !ctx.bot.can_run(ctx, false).await? {
             let name = self.qualified_name();
             return Err(CheckFailure::Message(format!(
                 "The global check functions for command {name} failed."
@@ -826,6 +1028,10 @@ pub trait GroupMixin {
     {
         let command = command.into_command()?;
         self.command_table().add(&command)?;
+        if let Err(error) = self.add_app_command(&command) {
+            self.command_table().remove(&command.name());
+            return Err(error);
+        }
         if let Some(parent) = self.as_command() {
             *command.0.parent.write() = Arc::downgrade(&parent.0);
         }
@@ -834,7 +1040,47 @@ pub trait GroupMixin {
 
     /// Removes a command by its name, and gives it back. With an alias, only that alias is removed.
     fn remove_command(&self, name: &str) -> Option<Command> {
-        self.command_table().remove(name)
+        let command = self.command_table().remove(name)?;
+        if command.name() == name {
+            self.remove_app_command(&command);
+        }
+        Some(command)
+    }
+
+    /// Adds the slash command of a hybrid command where this command was added.
+    #[doc(hidden)]
+    fn add_app_command(&self, command: &Command) -> Result<()> {
+        let Some(parent) = self.as_command() else { return Ok(()) };
+        let nested = command.is_hybrid() && command.0.group.get().is_some();
+        if !parent.is_hybrid() {
+            return if nested {
+                Err(Error::type_("HybridGroup parent must be HybridGroup not Group"))
+            } else {
+                Ok(())
+            };
+        }
+        if !command.is_hybrid() {
+            let text = "The command passed must be a subclass of HybridCommand or HybridGroup";
+            return Err(Error::type_(text));
+        }
+        if nested && parent.parent().is_some() {
+            let name = command.qualified_name();
+            let text = format!("'{name}' is too nested, groups can only be nested at most one level");
+            return Err(Error::value(text));
+        }
+        if let (Some(AnyCommand::Group(group)), Some(command)) = (parent.app_command(), command.app_command()) {
+            group.add_command(command)?;
+        }
+        Ok(())
+    }
+
+    #[doc(hidden)]
+    fn remove_app_command(&self, command: &Command) {
+        if let (Some(AnyCommand::Group(group)), Some(command)) =
+            (self.as_command().and_then(Command::app_command), command.app_command())
+        {
+            group.remove_command(&command.name());
+        }
     }
 
     /// All commands, including those in groups.

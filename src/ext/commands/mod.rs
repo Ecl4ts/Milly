@@ -11,6 +11,7 @@ pub mod core;
 pub mod errors;
 pub mod flags;
 pub mod help;
+pub mod hybrid;
 pub mod parameters;
 pub mod view;
 

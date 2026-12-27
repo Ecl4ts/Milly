@@ -1,9 +1,14 @@
 //! Turning text into values.
 
+use std::collections::BTreeMap;
+
+use super::StringView;
 use super::context::Context;
 use super::errors::{BadArgument, CommandError};
 use super::parameters::{Parameter, ParameterKind};
 use crate::Attachment;
+use crate::app_commands::OptionValue;
+use crate::app_commands::transformers::{ParameterInfo, SlashParameter};
 use crate::errors::Error;
 
 /// Converts an argument into a value, like a `Converter` class in discord.py.
@@ -43,7 +48,74 @@ pub trait Converter: Sized + Send + Sync + 'static {
     fn construct_default(_ctx: &Context) -> impl Future<Output = Option<crate::Result<Self>>> + Send {
         async { None }
     }
+
+    /// The value from an option of a hybrid command that was used as a slash command. Types that Discord
+    /// has no option type for are text there.
+    #[doc(hidden)]
+    fn from_option(ctx: &Context, given: Given) -> impl Future<Output = crate::Result<Self>> + Send {
+        async move {
+            match given {
+                Given::Value(value) => {
+                    let argument = value.to_string();
+                    ctx.set_current_argument(Some(argument.clone()));
+                    Self::convert(ctx, &argument).await
+                }
+                Given::Flags(_) => Err(Error::type_("only a flag converter takes flags")),
+            }
+        }
+    }
 }
+
+/// What the user entered for a parameter of a hybrid command that was used as a slash command.
+#[doc(hidden)]
+#[derive(Clone, Debug)]
+pub enum Given {
+    Value(OptionValue),
+    Flags(BTreeMap<String, Vec<String>>),
+}
+
+/// How a type looks as the option of a slash command. Always equal, because function pointers cannot be
+/// compared.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug)]
+pub struct OptionType(pub(crate) fn() -> crate::Result<ParameterInfo>);
+
+impl PartialEq for OptionType {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for OptionType {}
+
+/// `Converter::from_option` of the types that Discord has an option type for.
+#[doc(hidden)]
+pub async fn native_option<T: SlashParameter>(ctx: &Context, given: Given) -> crate::Result<T> {
+    match (given, &ctx.interaction) {
+        (Given::Value(value), Some(interaction)) => {
+            T::from_value(interaction.clone(), value, Vec::new()).await.map_err(Error::from)
+        }
+        _ => Err(Error::type_("a slash command option needs an interaction and a single value")),
+    }
+}
+
+/// The two hidden methods of [`Converter`] for a type that Discord has an option type for.
+macro_rules! native {
+    () => {
+        fn type_info() -> $crate::commands::ParameterType {
+            $crate::commands::ParameterType::new($crate::ext::commands::converter::short_name::<Self>())
+                .native::<Self>()
+        }
+
+        async fn from_option(
+            ctx: &Context,
+            given: $crate::ext::commands::converter::Given,
+        ) -> $crate::Result<Self> {
+            $crate::ext::commands::converter::native_option(ctx, given).await
+        }
+    };
+}
+pub(crate) use native;
 
 /// What help and error messages know about a parameter's type.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -63,6 +135,9 @@ pub struct ParameterType {
     pub literals: Vec<String>,
     /// The flags, if this is a [`FlagConverter`](super::FlagConverter).
     pub flags: Option<&'static [super::Flag]>,
+    /// The option type in a slash command, if it is not text.
+    #[doc(hidden)]
+    pub option: Option<OptionType>,
 }
 
 impl ParameterType {
@@ -76,6 +151,28 @@ impl ParameterType {
             attachment: false,
             literals: Vec::new(),
             flags: None,
+            option: None,
+        }
+    }
+
+    /// Marks a type that Discord has an option type for.
+    #[doc(hidden)]
+    pub fn native<T: SlashParameter>(mut self) -> Self {
+        self.option = Some(OptionType(T::info));
+        self
+    }
+
+    /// How a parameter or flag of this type looks as the option of a slash command.
+    pub(crate) fn option_info(&self) -> crate::Result<ParameterInfo> {
+        if self.variadic || self.name == "tuple" || self.name == "HashMap" {
+            return Err(Error::type_(format!("unsupported parameter type in a hybrid command: {}", self.name)));
+        }
+        if self.greedy && self.attachment {
+            return Err(Error::type_("discord.Attachment with Greedy is not supported in hybrid commands"));
+        }
+        match self.option {
+            Some(OptionType(info)) if !self.greedy => info(),
+            _ => <String as SlashParameter>::info(),
         }
     }
 }
@@ -116,6 +213,7 @@ pub async fn run_converters<T: Converter>(ctx: &Context, argument: &str) -> Resu
 pub(crate) fn to_command_error<T: Converter>(error: Error) -> CommandError {
     match error {
         Error::CommandError(error) => *error,
+        Error::AppCommandError(error) => super::hybrid::hybrid_error(*error),
         original => CommandError::ConversionError { converter: short_name::<T>(), original: original.into() },
     }
 }
@@ -182,6 +280,9 @@ impl<T: Converter> CommandParameter for T {
     }
 
     async fn transform(ctx: &Context, param: &Parameter) -> Result<Self, CommandError> {
+        if let Some(given) = ctx.take_given() {
+            return T::from_option(ctx, given).await.map_err(to_command_error::<T>);
+        }
         if let Some(argument) = next_argument(ctx, param)? {
             return run_converters(ctx, &argument).await;
         }
@@ -198,6 +299,11 @@ impl<T: Converter> CommandParameter for Option<T> {
     }
 
     async fn transform(ctx: &Context, param: &Parameter) -> Result<Self, CommandError> {
+        match ctx.take_given() {
+            Some(Given::Flags(flags)) if flags.is_empty() => return Ok(None),
+            Some(given) => return T::from_option(ctx, given).await.map(Some).map_err(to_command_error::<T>),
+            None => {}
+        }
         let start = ctx.view().index;
         let error = match next_argument(ctx, param) {
             Ok(None) => return Ok(None),
@@ -273,6 +379,14 @@ impl<T: Converter> CommandParameter for Greedy<T> {
 
     async fn transform(ctx: &Context, param: &Parameter) -> Result<Self, CommandError> {
         let mut values = Vec::new();
+        if let Some(Given::Value(value)) = ctx.take_given() {
+            let mut view = StringView::new(&value.to_string());
+            while let Some(argument) = super::flags::next_word(&mut view)? {
+                ctx.set_current_argument(Some(argument.clone()));
+                values.push(run_converters(ctx, &argument).await?);
+            }
+            return Ok(Self(values));
+        }
         loop {
             let start = ctx.view().index;
             let value = match next_argument(ctx, param) {
@@ -300,10 +414,16 @@ impl<T: Converter> CommandParameter for Greedy<T> {
 /// The next uploaded file of the message.
 impl CommandParameter for Attachment {
     fn parameter_type() -> ParameterType {
-        ParameterType { attachment: true, ..ParameterType::new("Attachment") }
+        ParameterType { attachment: true, ..ParameterType::new("Attachment").native::<Self>() }
     }
 
     async fn transform(ctx: &Context, param: &Parameter) -> Result<Self, CommandError> {
+        if let Some(given) = ctx.take_given() {
+            return native_option(ctx, given).await.map_err(|error| CommandError::ConversionError {
+                converter: "Attachment",
+                original: error.into(),
+            });
+        }
         ctx.next_attachment().ok_or_else(|| CommandError::MissingRequiredAttachment { param: param.clone() })
     }
 }
@@ -314,6 +434,9 @@ impl CommandParameter for Option<Attachment> {
     }
 
     async fn transform(ctx: &Context, param: &Parameter) -> Result<Self, CommandError> {
+        if let Some(Given::Value(OptionValue::Attachment(attachment))) = ctx.take_given() {
+            return Ok(Some(attachment));
+        }
         match ctx.next_attachment() {
             Some(attachment) => Ok(Some(attachment)),
             None => param.default_as(ctx).unwrap_or(Ok(None)),
@@ -332,6 +455,8 @@ impl CommandParameter for Greedy<Attachment> {
 }
 
 impl Converter for String {
+    native!();
+
     async fn convert(_ctx: &Context, argument: &str) -> crate::Result<Self> {
         Ok(argument.to_owned())
     }
@@ -339,6 +464,8 @@ impl Converter for String {
 
 /// Understands `yes`/`no`, `y`/`n`, `true`/`false`, `t`/`f`, `1`/`0`, `enable`/`disable` and `on`/`off`.
 impl Converter for bool {
+    native!();
+
     async fn convert(_ctx: &Context, argument: &str) -> crate::Result<Self> {
         let lowered = argument.to_lowercase();
         match lowered.as_str() {
@@ -350,8 +477,10 @@ impl Converter for bool {
 }
 
 macro_rules! numbers {
-    ($($t:ty),* $(,)?) => { $(
+    ($($t:ty),* ; $native:tt) => { $(
         impl Converter for $t {
+            numbers!(@$native);
+
             async fn convert(ctx: &Context, argument: &str) -> crate::Result<Self> {
                 argument.trim().parse().map_err(|_| {
                     let param = ctx.current_parameter().map(|p| p.displayed_name().to_owned()).unwrap_or_default();
@@ -360,5 +489,9 @@ macro_rules! numbers {
             }
         }
     )* };
+    (@native) => { native!(); };
+    // These do not fit in the numbers of a slash command.
+    (@text) => {};
 }
-numbers!(i8, i16, i32, i64, i128, isize, u8, u16, u32, u64, u128, usize, f32, f64);
+numbers!(i8, i16, i32, i64, u8, u16, u32, u64, usize, f32, f64; native);
+numbers!(i128, isize, u128; text);

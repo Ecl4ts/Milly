@@ -392,6 +392,8 @@ pub struct Message {
     pub channel: MessageableChannel,
     /// The guild that the message belongs to, if any.
     pub guild: Option<Guild>,
+    /// The interaction that the message answers. Its token is needed to change ephemeral messages.
+    pub(crate) webhook: Option<Arc<crate::Webhook>>,
     pub(crate) state: State,
     pub(crate) data: Arc<MessageData>,
 }
@@ -411,7 +413,7 @@ impl Message {
             }
             _ => User::new(state, data.author.clone()).into(),
         };
-        Self { author, channel, guild, state: state.clone(), data }
+        Self { author, channel, guild, webhook: None, state: state.clone(), data }
     }
 
     /// Attaches a message to whatever channel the cache has for it.

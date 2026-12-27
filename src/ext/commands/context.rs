@@ -6,16 +6,20 @@ use std::sync::{Arc, MutexGuard};
 
 use super::bot::Bot;
 use super::cog::AnyCog;
+use super::converter::Given;
 use super::core::{Arguments, Command, GroupMixin as _, IntoArguments};
 use super::help::HelpEntity;
 use super::parameters::Parameter;
 use super::view::StringView;
+use crate::app_commands::{AnyCommand, OptionValue};
+use crate::events::FromClient as _;
 use crate::abc::{GuildChannel as _, MessageTarget, Messageable, SendMessage, Snowflake as _, Target};
 use crate::channel::MessageableChannel;
 use crate::errors::{Error, Result};
 use crate::internal::{BoxFuture, Mutex};
 use crate::member::MemberOrUser;
-use crate::{Attachment, Guild, Message, Permissions};
+use crate::message::MessageData;
+use crate::{Attachment, Guild, Interaction, Message, MessageType, Permissions};
 
 /// What a bot can upload where there is no guild with a higher limit.
 const DEFAULT_FILE_SIZE_LIMIT_BYTES: u64 = 10_485_760;
@@ -33,6 +37,7 @@ struct Invocation {
     current_argument: Option<String>,
     arguments: Arguments,
     attachments_used: usize,
+    given: Option<Given>,
     command_failed: bool,
 }
 
@@ -51,6 +56,8 @@ pub struct Context {
     pub channel: MessageableChannel,
     /// The guild the command was called in, if any.
     pub guild: Option<Guild>,
+    /// The interaction, when a hybrid command was called as a slash command.
+    pub interaction: Option<Interaction>,
     shared: Arc<(Mutex<StringView>, Mutex<Invocation>)>,
 }
 
@@ -61,9 +68,66 @@ impl Context {
             channel: message.channel.clone(),
             guild: message.guild.clone(),
             message,
+            interaction: None,
             bot: bot.clone(),
             shared: Arc::new((Mutex::new(view), Mutex::default())),
         }
+    }
+
+    /// The context of an application command that was used, for running code made for prefix commands.
+    ///
+    /// Fails with a `ValueError` if the interaction does not come from a command, and with a `TypeError`
+    /// if its client is not a [`Bot`].
+    pub async fn from_interaction(interaction: &Interaction) -> Result<Self> {
+        let bot = Bot::from_client(&interaction.client())
+            .map_err(|_| Error::type_("Interaction client is not derived from commands.Bot or commands.AutoShardedBot"))?;
+        let command =
+            interaction.command().ok_or_else(|| Error::value("interaction does not have command data"))?;
+        let slash = !matches!(command, AnyCommand::ContextMenu(_));
+        let message = match &interaction.message {
+            Some(message) => message.clone(),
+            None => Self::synthetic_message(interaction, slash)?,
+        };
+        let mut ctx = Self::new(&bot, message, StringView::new(String::new()));
+        ctx.interaction = Some(interaction.clone());
+        let prefix = if slash { "/" } else { "\u{200b}" };
+        ctx.set_invocation(prefix.to_owned(), command.name().to_owned(), command.hybrid());
+        if interaction.command_failed() {
+            ctx.set_command_failed();
+        }
+        Ok(ctx)
+    }
+
+    /// Slash commands have no message, but the code of commands expects one.
+    fn synthetic_message(interaction: &Interaction, slash: bool) -> Result<Message> {
+        let state = interaction.state();
+        let channel_id = interaction.channel_id().ok_or_else(|| {
+            Error::msg("interaction channel ID is null, this is probably a Discord bug")
+        })?;
+        let channel = interaction.channel.clone().and_then(|channel| MessageableChannel::try_from(channel).ok());
+        let channel = channel.unwrap_or_else(|| state.messageable(channel_id, interaction.guild_id));
+        let user = interaction.user.to_user();
+        let kind = if slash { MessageType::ChatInputCommand } else { MessageType::ContextMenuCommand };
+        let mut data: MessageData = serde_json::from_value(serde_json::json!({
+            "id": interaction.id.to_string(),
+            "channel_id": channel_id.to_string(),
+            "guild_id": interaction.guild_id.map(|id| id.to_string()),
+            "author": { "id": user.id.to_string(), "username": user.name },
+            "content": "",
+            "type": kind.value(),
+        }))?;
+        data.author = user.data.clone();
+        data.attachments = interaction
+            .namespace()
+            .iter()
+            .filter_map(|(_, value)| match value {
+                OptionValue::Attachment(attachment) => Some(attachment.clone()),
+                _ => None,
+            })
+            .collect();
+        let mut message = Message::new(state, channel, data.into());
+        message.author = interaction.user.clone();
+        Ok(message)
     }
 
     pub(crate) fn view(&self) -> MutexGuard<'_, StringView> {
@@ -109,6 +173,15 @@ impl Context {
 
     pub(crate) fn take_arguments(&self) -> Arguments {
         std::mem::take(&mut self.shared.1.lock().arguments)
+    }
+
+    /// Sets the value of the next parameter, for hybrid commands that were used as a slash command.
+    pub(crate) fn set_given(&self, given: Given) {
+        self.shared.1.lock().given = Some(given);
+    }
+
+    pub(crate) fn take_given(&self) -> Option<Given> {
+        self.shared.1.lock().given.take()
     }
 
     pub(crate) fn has_attachments_left(&self) -> bool {
@@ -300,12 +373,38 @@ impl Context {
 
     /// What the author may do in the channel.
     pub fn permissions(&self) -> Permissions {
-        self.permissions_of(Some(&self.author))
+        match &self.interaction {
+            Some(interaction) => self.without_voice(interaction.permissions()),
+            None => self.permissions_of(Some(&self.author)),
+        }
     }
 
     /// What the bot may do in the channel.
     pub fn bot_permissions(&self) -> Permissions {
-        self.permissions_of(self.me().as_ref())
+        let Some(interaction) = &self.interaction else { return self.permissions_of(self.me().as_ref()) };
+        // Discord allows these in every response, whatever the channel says.
+        let mut permissions = self.without_voice(interaction.app_permissions());
+        permissions.embed_links = true;
+        permissions.attach_files = true;
+        permissions.send_tts_messages = false;
+        match &self.channel {
+            MessageableChannel::Thread(_) => permissions.send_messages_in_threads = true,
+            _ => permissions.send_messages = true,
+        }
+        permissions
+    }
+
+    /// The permissions of an interaction without those that mean nothing in the channel.
+    fn without_voice(&self, permissions: Permissions) -> Permissions {
+        let mut denied = Permissions::voice();
+        if matches!(self.channel, MessageableChannel::Voice(_) | MessageableChannel::Stage(_)) {
+            if permissions.connect {
+                return permissions;
+            }
+            // Who cannot connect to a voice channel cannot edit it either.
+            denied = denied.manage_channels(true).manage_roles(true);
+        }
+        Permissions::from_value(permissions.value() & !denied.value())
     }
 
     fn permissions_of(&self, who: Option<&MemberOrUser>) -> Permissions {
@@ -329,9 +428,24 @@ impl Context {
         Messageable::send(self, content)
     }
 
-    /// Replies to the message that called the command.
+    /// Replies to the message that called the command, or answers the interaction.
     pub fn reply(&self, content: impl ToString) -> SendMessage {
-        self.message.reply(content)
+        match self.interaction {
+            Some(_) => self.send(content),
+            None => self.message.reply(content),
+        }
+    }
+
+    /// Tells Discord that the answer will take a while. Does nothing when the command was called with a
+    /// prefix; see [`typing`](Messageable::typing) for something that works for both.
+    ///
+    /// ```no_run
+    /// # async fn f(ctx: discord::commands::Context) -> discord::Result<()> {
+    /// ctx.defer().ephemeral(true).await?;
+    /// # Ok(()) }
+    /// ```
+    pub fn defer(&self) -> DeferContext {
+        DeferContext::new(self.interaction.clone())
     }
 
     /// Shows the help of a command, a group, a cog, or with `()` of the whole bot.
@@ -418,9 +532,33 @@ impl Reinvoke {
     }
 }
 
+builder! {
+    /// The request made by [`Context::defer`].
+    pub struct DeferContext => () {
+        [interaction: Option<Interaction>],
+        /// Whether only the user can see the response.
+        ephemeral: [set] bool,
+    }
+}
+
+impl DeferContext {
+    async fn run(self) -> Result<()> {
+        if let Some(interaction) = self.interaction {
+            interaction.response.defer().ephemeral(self.ephemeral.unwrap_or(false)).await?;
+        }
+        Ok(())
+    }
+}
+
 impl Messageable for Context {
     fn message_target(&self) -> MessageTarget {
-        MessageTarget(Target::Channel(self.channel.clone()))
+        let channel = self.channel.clone();
+        MessageTarget(match &self.interaction {
+            Some(interaction) if !interaction.is_expired() => {
+                Target::Interaction(channel, Box::new(interaction.clone()))
+            }
+            _ => Target::Channel(channel),
+        })
     }
 }
 

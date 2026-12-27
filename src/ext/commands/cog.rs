@@ -295,6 +295,11 @@ impl AnyCog {
                 group.add_command(command.clone())?;
             }
         }
+        if let Some(group) = &cog.0.group {
+            for command in cog.0.commands.iter().filter_map(Command::app_command) {
+                group.add_command(command)?;
+            }
+        }
         for command in cog.walk_app_commands() {
             command.set_binding(&cog);
         }

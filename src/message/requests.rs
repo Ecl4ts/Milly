@@ -32,6 +32,7 @@ pub struct PartialMessage {
     pub channel: MessageableChannel,
     /// The guild that the message is in, if any.
     pub guild: Option<Guild>,
+    pub(crate) webhook: Option<Arc<crate::Webhook>>,
 }
 handle!(@id PartialMessage);
 
@@ -52,7 +53,7 @@ impl PartialMessage {
     }
 
     pub(crate) fn from_channel(channel: MessageableChannel, id: u64) -> Self {
-        Self { id, guild: channel.guild(), channel }
+        Self { id, guild: channel.guild(), channel, webhook: None }
     }
 
     pub(super) fn to_partial(&self) -> Self {
@@ -90,7 +91,12 @@ impl fmt::Debug for PartialMessage {
 
 impl Message {
     pub(super) fn to_partial(&self) -> PartialMessage {
-        PartialMessage { id: self.id, channel: self.channel.clone(), guild: self.guild.clone() }
+        PartialMessage {
+            id: self.id,
+            channel: self.channel.clone(),
+            guild: self.guild.clone(),
+            webhook: self.webhook.clone(),
+        }
     }
 
     /// Adds files to the message, keeping the ones that it has.
@@ -201,7 +207,11 @@ macro_rules! message_requests {
                 let (message, emoji, user_id) = (self.to_partial(), emoji.into().as_reaction(), member.id());
                 let own = message.state().self_user().is_some_and(|user| user.id == user_id);
                 let user = if own { "@me".to_owned() } else { user_id.to_string() };
-                let route = route!(DELETE "/channels/{channel_id}/messages/{message_id}/reactions/{emoji}/{member_id}",
+                if let Some(webhook) = &message.webhook {
+            let request = webhook.message_request(reqwest::Method::DELETE, message.id, None)?;
+            return message.state().http.execute(request).await;
+        }
+        let route = route!(DELETE "/channels/{channel_id}/messages/{message_id}/reactions/{emoji}/{member_id}",
                     channel_id = message.channel.id, message_id = message.id, emoji = emoji, member_id = user);
                 message.state().http.execute(route).await
             }
@@ -441,10 +451,17 @@ impl EditMessage {
         let defaults = if params.content.is_some() { state.allowed_mentions() } else { None };
         let delete_after = params.delete_after;
         let body = params.into_body(defaults.as_ref())?;
-        let route = route!(PATCH "/channels/{channel_id}/messages/{message_id}",
-            channel_id = message.channel.id, message_id = message.id);
-        let data: MessageData = state.http.request(route.body(body)).await?;
-        let edited = Message::new(&state, message.channel.clone(), Arc::new(data));
+        let request = match &message.webhook {
+            Some(webhook) => webhook
+                .message_request(reqwest::Method::PATCH, message.id, None)?
+                .query("with_components", u8::from(view.as_ref().is_some_and(Option::is_some))),
+            None => route!(PATCH "/channels/{channel_id}/messages/{message_id}",
+                channel_id = message.channel.id, message_id = message.id)
+            .into(),
+        };
+        let data: MessageData = state.http.request(request.body(body)).await?;
+        let mut edited = Message::new(&state, message.channel.clone(), Arc::new(data));
+        edited.webhook.clone_from(&message.webhook);
         if let Some(view) = view.flatten()
             && !view.0.is_finished()
             && view.0.is_dispatchable()

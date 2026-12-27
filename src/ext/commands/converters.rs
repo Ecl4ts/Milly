@@ -7,7 +7,8 @@ use std::fmt;
 use std::ops::Deref;
 
 use super::context::Context;
-use super::converter::{Converter, ParameterType, run_converters};
+use super::converter::{Converter, Given, ParameterType, native, native_option, run_converters};
+use crate::app_commands::Transformer;
 use super::errors::{BadArgument, CheckFailure};
 use crate::abc::{self, Messageable as _, Snowflake as _};
 use crate::errors::{Error, Result};
@@ -92,6 +93,8 @@ impl Converter for Object {
 ///
 /// Members that are not in the cache are requested from Discord.
 impl Converter for Member {
+    native!();
+
     async fn convert(ctx: &Context, argument: &str) -> Result<Self> {
         let id = id_or_mention(argument, &[MentionKind::User]);
         let cached = match id {
@@ -147,6 +150,8 @@ async fn query_member_by_id(ctx: &Context, guild: &Guild, id: u64) -> Result<Opt
 ///
 /// Users that are not in the cache are only found by their ID.
 impl Converter for User {
+    native!();
+
     async fn convert(ctx: &Context, argument: &str) -> Result<Self> {
         let not_found = || BadArgument::UserNotFound { argument: argument.to_owned() }.into();
         if let Some(id) = id_or_mention(argument, &[MentionKind::User]) {
@@ -234,6 +239,8 @@ macro_rules! channels {
     ($($name:ty),*) => { $(
         /// Takes an ID, a mention, a link or a name.
         impl Converter for $name {
+            native!();
+
             async fn convert(ctx: &Context, argument: &str) -> Result<Self> {
                 find_channel(ctx, argument)
             }
@@ -244,6 +251,8 @@ channels!(GuildChannel, TextChannel, VoiceChannel, StageChannel, CategoryChannel
 
 /// Takes an ID, a mention, a link or a name. Only finds threads of the current guild.
 impl Converter for Thread {
+    native!();
+
     async fn convert(ctx: &Context, argument: &str) -> Result<Self> {
         let found = ctx.guild.as_ref().and_then(|guild| match channel_id(argument) {
             Some(id) => guild.get_thread(id),
@@ -266,6 +275,8 @@ impl Converter for Colour {
 
 /// Takes an ID, a mention or a name.
 impl Converter for Role {
+    native!();
+
     async fn convert(ctx: &Context, argument: &str) -> Result<Self> {
         let guild = ctx.guild.as_ref().ok_or(CheckFailure::NoPrivateMessage)?;
         let found = match id_or_mention(argument, &[MentionKind::Role]) {
@@ -421,6 +432,8 @@ pub(crate) fn parse_timestamp(argument: &str) -> Option<DateTime> {
 }
 
 impl Converter for Timestamp {
+    native!();
+
     async fn convert(_ctx: &Context, argument: &str) -> Result<Self> {
         parse_timestamp(argument)
             .map(Self)
@@ -522,7 +535,7 @@ impl<const F: bool, const U: bool, const E: bool, const R: bool> Converter for c
 }
 
 /// Types that can be limited with [`Range`].
-pub trait RangeValue: Converter + fmt::Display {
+pub trait RangeValue: Converter + Transformer<Output = Self> + fmt::Display {
     #[doc(hidden)]
     fn is_within(&self, min: i64, max: i64) -> bool;
     #[doc(hidden)]
@@ -612,7 +625,11 @@ impl<T: RangeValue, const MIN: i64, const MAX: i64> Converter for Range<T, MIN, 
     }
 
     fn type_info() -> ParameterType {
-        T::type_info()
+        T::type_info().native::<Self>()
+    }
+
+    async fn from_option(ctx: &Context, given: Given) -> Result<Self> {
+        native_option(ctx, given).await
     }
 }
 

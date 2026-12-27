@@ -115,6 +115,8 @@ pub struct MessageTarget(pub(crate) Target);
 #[derive(Clone, Debug)]
 pub(crate) enum Target {
     Channel(MessageableChannel),
+    /// Messages are sent as responses to the interaction, everything else goes to the channel.
+    Interaction(MessageableChannel, Box<crate::Interaction>),
     User(user::User),
     /// The channel exists but does not hold messages.
     None(State, &'static str),
@@ -123,7 +125,7 @@ pub(crate) enum Target {
 impl MessageTarget {
     pub(crate) fn state(&self) -> &State {
         match &self.0 {
-            Target::Channel(channel) => channel.state(),
+            Target::Channel(channel) | Target::Interaction(channel, _) => channel.state(),
             Target::User(user) => &user.state,
             Target::None(state, _) => state,
         }
@@ -131,7 +133,7 @@ impl MessageTarget {
 
     pub(crate) async fn channel(self) -> Result<MessageableChannel> {
         match self.0 {
-            Target::Channel(channel) => Ok(channel),
+            Target::Channel(channel) | Target::Interaction(channel, _) => Ok(channel),
             Target::User(user) => user.state.clone().open_dm(user.id).await.map(Into::into),
             Target::None(_, kind) => Err(crate::Error::type_(format!("Messages cannot be sent to a {kind}"))),
         }
@@ -215,35 +217,48 @@ pub trait Messageable {
 
 builder! {
     /// The request made by [`Messageable::typing`].
-    pub struct Typing => TypingGuard { [target: MessageTarget] }
+    pub struct Typing => TypingGuard {
+        [target: MessageTarget],
+        /// Whether only the user will see the response. Only has an effect in the `Context` of a hybrid
+        /// command that was called as a slash command.
+        ephemeral: [set] bool,
+    }
 }
 
 /// Keeps showing that the bot is typing, until it is dropped.
 #[derive(Debug)]
-pub struct TypingGuard(tokio::task::JoinHandle<()>);
+pub struct TypingGuard(Option<tokio::task::JoinHandle<()>>);
 
 impl Drop for TypingGuard {
     fn drop(&mut self) {
-        self.0.abort();
+        if let Some(task) = &self.0 {
+            task.abort();
+        }
     }
 }
 
 impl Typing {
     async fn run(self) -> Result<TypingGuard> {
+        if let Target::Interaction(_, interaction) = &self.target.0 {
+            if !interaction.response.is_done() {
+                interaction.response.defer().ephemeral(self.ephemeral.unwrap_or(false)).await?;
+            }
+            return Ok(TypingGuard(None));
+        }
         let channel = self.target.channel().await?;
         let send = async move |channel: &MessageableChannel| {
             let route = route!(POST "/channels/{channel_id}/typing", channel_id = channel.id);
             channel.state().http.execute(route).await
         };
         send(&channel).await?;
-        Ok(TypingGuard(tokio::spawn(async move {
+        Ok(TypingGuard(Some(tokio::spawn(async move {
             loop {
                 tokio::time::sleep(std::time::Duration::from_secs(5)).await;
                 if send(&channel).await.is_err() {
                     return;
                 }
             }
-        })))
+        }))))
     }
 }
 
@@ -362,14 +377,46 @@ impl Pins {
 pub struct SendMessage {
     target: MessageTarget,
     params: MessageParams,
+    ephemeral: bool,
 }
 
 impl SendMessage {
     pub(crate) fn new(target: MessageTarget) -> Self {
-        Self { target, params: MessageParams::default() }
+        Self { target, params: MessageParams::default(), ephemeral: false }
+    }
+
+    /// Whether only the user can see the message. Only has an effect in the `Context` of a hybrid command
+    /// that was called as a slash command.
+    pub fn ephemeral(mut self, ephemeral: bool) -> Self {
+        self.ephemeral = ephemeral;
+        self
+    }
+
+    /// Answers an interaction: with a response the first time, and with a follow-up after that.
+    async fn respond(interaction: &crate::Interaction, mut params: MessageParams, ephemeral: bool) -> Result<Message> {
+        let delete_after = params.delete_after.take();
+        (params.reference, params.mention_author, params.nonce) = Default::default();
+        params.stickers = Default::default();
+        params.flags_mut().ephemeral = ephemeral;
+        let mut message = if interaction.response.is_done() {
+            let message = interaction.followup().send_params(params).await?;
+            let message = message.ok_or_else(|| crate::Error::msg("the message was not returned"))?;
+            Message::clone(&message)
+        } else {
+            interaction.response.send_params(params).await?;
+            Message::clone(&*interaction.original_response().await?)
+        };
+        message.webhook = Some(interaction.followup().into());
+        if let Some(delay) = delete_after {
+            message.delete_later(delay);
+        }
+        Ok(message)
     }
 
     async fn run(self) -> Result<Message> {
+        if let Target::Interaction(_, interaction) = &self.target.0 {
+            return Self::respond(interaction, self.params, self.ephemeral).await;
+        }
         let state = self.target.state().clone();
         let channel = self.target.channel().await?;
         let (view, delete_after) = (self.params.view.clone().flatten(), self.params.delete_after);

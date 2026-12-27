@@ -637,6 +637,10 @@ impl InteractionResponse {
         Defer::new(self.clone())
     }
 
+    pub(crate) fn send_params(&self, params: MessageParams) -> SendInteractionMessage {
+        SendInteractionMessage { response: self.clone(), params }
+    }
+
     /// Answers a ping. Only useful for interactions received over HTTP.
     pub async fn pong(&self) -> Result<()> {
         self.check()?;
@@ -766,7 +770,7 @@ pub struct SendInteractionMessage {
     params: MessageParams,
 }
 message_setters!(SendInteractionMessage: tts, embed, embeds, file, files, view, allowed_mentions, suppress_embeds,
-    silent, delete_after);
+    silent, delete_after, poll);
 
 impl SendInteractionMessage {
     /// Whether only the user can see the message.

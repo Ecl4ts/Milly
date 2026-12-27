@@ -206,6 +206,21 @@ impl GroupMixin for Bot {
     fn command_table(&self) -> &CommandTable {
         &self.inner.table
     }
+
+    fn add_app_command(&self, command: &Command) -> Result<()> {
+        // In a cog that is a group, the slash command is in that group.
+        let in_group = command.cog().is_some_and(|cog| cog.app_command().is_some());
+        match command.app_command() {
+            Some(command) if !in_group => self.tree().inner.add_registered(command),
+            _ => Ok(()),
+        }
+    }
+
+    fn remove_app_command(&self, command: &Command) {
+        if let Some(command) = command.app_command() {
+            self.tree().inner.remove_exact(&command);
+        }
+    }
 }
 
 /// The keyword arguments of `Bot` that `Client` does not have.
@@ -441,7 +456,13 @@ impl Bot {
     ///
     /// The result has no [`command`](Context::command) if there is none; see
     /// [`Context::valid`]. Checks have not run yet.
-    pub async fn get_context(&self, message: &Message) -> Result<Context> {
+    ///
+    /// The interaction of an application command also works, see [`Context::from_interaction`].
+    pub async fn get_context<'a>(&self, origin: impl Into<Origin<'a>>) -> Result<Context> {
+        let message = match origin.into() {
+            Origin::Message(message) => message,
+            Origin::Interaction(interaction) => return Context::from_interaction(interaction).await,
+        };
         let mut view = StringView::new(message.content.clone());
         if Some(message.author.id) == self.state.self_id() {
             return Ok(Context::new(self, message.clone(), view));
@@ -853,6 +874,27 @@ fn default_on_command_error() -> events::Handler {
         }
         Box::pin(async { Ok(()) })
     })
+}
+
+/// What a [`Context`] can be made from: a message or an interaction.
+#[derive(Clone, Copy, Debug)]
+pub enum Origin<'a> {
+    /// A message that may call a prefix command.
+    Message(&'a Message),
+    /// The use of an application command.
+    Interaction(&'a crate::Interaction),
+}
+
+impl<'a> From<&'a Message> for Origin<'a> {
+    fn from(message: &'a Message) -> Self {
+        Self::Message(message)
+    }
+}
+
+impl<'a> From<&'a crate::Interaction> for Origin<'a> {
+    fn from(interaction: &'a crate::Interaction) -> Self {
+        Self::Interaction(interaction)
+    }
 }
 
 impl FromClient for Bot {

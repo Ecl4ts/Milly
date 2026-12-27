@@ -331,7 +331,12 @@ impl Webhook {
         }
     }
 
-    fn message_request(&self, method: reqwest::Method, id: u64, thread: Option<u64>) -> Result<Request> {
+    /// Sends a message and waits for it.
+    pub(crate) fn send_params(&self, params: MessageParams) -> SendWebhookMessage {
+        SendWebhookMessage { webhook: self.clone(), params, thread: None, wait: true }
+    }
+
+    pub(crate) fn message_request(&self, method: reqwest::Method, id: u64, thread: Option<u64>) -> Result<Request> {
         let mut route = Route::new(method, "/webhooks/{webhook_id}/{webhook_token}/messages/{message_id}");
         route.param("webhook_id", &self.id);
         route.param("webhook_token", &self.token()?);

@@ -3,7 +3,7 @@
 use std::any::TypeId;
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, OnceLock, Weak};
 
 use serde_json::{Value, json};
 
@@ -22,8 +22,9 @@ use crate::enums::{AppCommandOptionType, AppCommandType, ChannelType};
 use crate::errors::{Error, Result};
 use crate::events::guarded;
 use crate::ext::commands::cog::{AnyCog, WeakCog};
-use crate::ext::commands::core::Arguments;
-use crate::ext::commands::parameters::AnyArg;
+use crate::ext::commands::core::{Arguments, WeakCommand};
+use crate::ext::commands::hybrid;
+use crate::ext::commands::parameters::{AnyArg, Parameter as TextParameter};
 use crate::flags::{AppCommandContext, AppInstallationType};
 use crate::interactions::{Interaction, InteractionData};
 use crate::internal::{BoxFuture, RwLock};
@@ -201,6 +202,18 @@ struct Core {
 }
 
 impl Core {
+    fn copy(&self) -> Self {
+        Self {
+            attrs: RwLock::new(self.attrs.read().clone()),
+            on_error: RwLock::new(self.on_error.read().clone()),
+            checks: RwLock::new(self.checks.read().clone()),
+            parent: RwLock::default(),
+            cog: RwLock::default(),
+            module: RwLock::new(*self.module.read()),
+            function: self.function,
+        }
+    }
+
     fn new(
         name: locale_str,
         description: locale_str,
@@ -478,6 +491,8 @@ struct CommandInner {
     /// In the order of the function.
     params: RwLock<Vec<ParameterData>>,
     callback: Callback,
+    /// The hybrid command that this is the slash command of. It runs in place of `callback`.
+    hybrid: OnceLock<WeakCommand>,
 }
 
 common!(Command: nsfw guild_only default_permissions allowed_contexts allowed_installs extras guild_ids
@@ -495,7 +510,59 @@ pub struct ParameterData {
     default: Option<DefaultFn>,
 }
 
+/// The value of an option of a hybrid command that was left out: `hybrid` finds the real one.
+fn nothing() -> AnyArg {
+    Box::new(())
+}
+
+/// Puts the flags of a [`FlagConverter`](crate::ext::commands::FlagConverter) in place of the
+/// parameter that takes them: each flag is an option of its own.
+pub(crate) fn spread_flags(
+    params: Vec<ParameterData>,
+    originals: &[TextParameter],
+) -> Result<Vec<ParameterData>> {
+    let taken: Vec<_> = originals.iter().filter(|param| param.type_().flags.is_none()).collect();
+    let mut result = Vec::with_capacity(params.len());
+    for param in params {
+        let original = originals.iter().find(|original| original.name() == param.name);
+        let Some(flags) = original.and_then(|original| original.type_().flags) else {
+            result.push(param);
+            continue;
+        };
+        for flag in flags {
+            if taken.iter().any(|param| param.name() == flag.attribute) {
+                let name = flag.attribute;
+                return Err(Error::type_(format!("'{name}' flag would shadow a pre-existing parameter")));
+            }
+            let missing = (!flag.required).then_some(nothing as _);
+            result.push(ParameterData {
+                name: flag.attribute,
+                rename: (flag.name != flag.attribute).then(|| flag.name.as_str().into()),
+                description: flag.description.as_deref().map(Into::into),
+                info: ParameterInfo { missing, ..flag.annotation.option_info()? },
+                default: None,
+            });
+        }
+    }
+    Ok(result)
+}
+
 impl ParameterData {
+    /// The option for a parameter of a hybrid command. Its value is converted by that parameter.
+    pub fn hybrid(param: &TextParameter) -> Result<Self> {
+        let type_ = param.type_();
+        let missing = (!param.required() || type_.optional || type_.flags.is_some()).then_some(nothing as _);
+        // The options of flags take the place of this one, see `spread_flags`.
+        let info = if type_.flags.is_some() { String::info()? } else { type_.option_info()? };
+        Ok(Self {
+            name: param.name(),
+            rename: None,
+            description: param.get_description().map(Into::into),
+            info: ParameterInfo { missing, ..info },
+            default: None,
+        })
+    }
+
     pub fn new<T: SlashParameter>(name: &'static str) -> Result<Self> {
         Ok(Self { name, rename: None, description: None, info: T::info()?, default: None })
     }
@@ -676,6 +743,7 @@ impl Command {
             core: Core::new(name, description, module, function),
             params: RwLock::new(params),
             callback: Arc::new(move |interaction, arguments| Box::pin(callback(interaction, arguments))),
+            hybrid: OnceLock::new(),
         })))
     }
 
@@ -778,7 +846,28 @@ impl Command {
         Ok(payload)
     }
 
-    async fn check_can_run(&self, interaction: &Interaction) -> Result<bool> {
+    /// Makes this the slash command of a hybrid command.
+    pub(crate) fn set_hybrid(&self, command: WeakCommand) {
+        let _ = self.0.hybrid.set(command);
+    }
+
+    /// The same command, in no group or cog.
+    pub(crate) fn copy(&self) -> Self {
+        Self(Arc::new(CommandInner {
+            core: self.0.core.copy(),
+            params: RwLock::new(self.0.params.read().clone()),
+            callback: self.0.callback.clone(),
+            hybrid: OnceLock::new(),
+        }))
+    }
+
+    /// What Discord calls the parameter with this name in the function.
+    pub(crate) fn option_name(&self, name: &str) -> Option<String> {
+        let params = self.0.params.read();
+        params.iter().find(|param| param.name == name).map(|param| param.display_name().to_owned())
+    }
+
+    pub(crate) async fn check_can_run(&self, interaction: &Interaction) -> Result<bool> {
         if let Some(parent) = self.parent()
             && !parent.interaction_check(interaction).await?
         {
@@ -797,6 +886,9 @@ impl Command {
         interaction: &Interaction,
         namespace: &Namespace,
     ) -> Result<(), AppCommandError> {
+        if let Some(command) = self.0.hybrid.get() {
+            return hybrid::invoke(command, self, interaction).await;
+        }
         let failed = |error| AppCommandError::from_invoke(&self.into(), error);
         if !self.check_can_run(interaction).await.map_err(failed)? {
             let text = format!("The check functions for command '{}' failed.", self.name());
@@ -1055,6 +1147,16 @@ impl Group {
             children: RwLock::default(),
             interaction_check: RwLock::default(),
             mistake: RwLock::new(mistake.map(Arc::new)),
+        }))
+    }
+
+    /// The same group without its commands, in no group or cog.
+    pub(crate) fn copy(&self) -> Self {
+        Self(Arc::new(GroupInner {
+            core: self.0.core.copy(),
+            children: RwLock::default(),
+            interaction_check: RwLock::new(self.0.interaction_check.read().clone()),
+            mistake: RwLock::new(self.0.mistake.read().clone()),
         }))
     }
 
@@ -1586,6 +1688,15 @@ impl AnyCommand {
 
     pub(crate) fn set_error_handler(&self, handler: AppErrorHandler) {
         each!(self, command => command.set_error_handler(handler));
+    }
+
+    /// The hybrid command behind this one.
+    pub(crate) fn hybrid(&self) -> Option<crate::ext::commands::Command> {
+        self.as_command()?.0.hybrid.get()?.upgrade()
+    }
+
+    pub(crate) fn unset_binding(&self) {
+        each!(self, command => *command.0.core.cog.write() = None);
     }
 
     pub(crate) fn set_binding(&self, cog: &AnyCog) {
