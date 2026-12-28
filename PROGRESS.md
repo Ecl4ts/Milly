@@ -31,7 +31,7 @@ For whoever continues this work. `CLAUDE.md` has the rules and the architecture.
 
 - **Phase 9, parity sweep:** nothing is `missing` in the manifest. `DIFFERENCES.md` lists every renamed or left out item.
 - **Phase 10, memory:** 55.2 MB against 168.8 MB of discord.py (33%) with 1,000 guilds and 100,000 members. See
-  `bench/README.md`.
+  `bench/README.md`. In a one-hour soak test with 87 reconnects it levels off at 9.1 MB.
 - **Phase 11, release:** `README.md`, `MIGRATING.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, CI, live tests (`tests/live.rs`),
   a bot for testing by hand (`examples/manual_test.rs` with `MANUAL_TEST.md`), the webhooks-only build.
 
