@@ -17,7 +17,7 @@ license.workspace = true
 readme = "README.md"
 keywords = ["discord", "bot", "discord-api", "discordpy", "chat"]
 categories = ["api-bindings", "asynchronous", "network-programming"]
-include = ["/src", "/examples", "/README.md", "/LICENSE", "/CHANGELOG.md", "/MIGRATING.md"]
+include = ["/src", "/examples", "/bench/client.rs", "/README.md", "/LICENSE", "/CHANGELOG.md", "/MIGRATING.md", "/DIFFERENCES.md"]
 
 [lib]
 name = "discord"
@@ -75,11 +75,11 @@ required-features = ["voice"]
 name = "voice"
 required-features = ["voice"]
 
-# The Rust side of bench/run.py.
 [[example]]
 name = "basic_voice"
 required-features = ["voice"]
 
+# The Rust side of bench/run.py.
 [[example]]
 name = "bench_client"
 path = "bench/client.rs"

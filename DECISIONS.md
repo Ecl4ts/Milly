@@ -169,7 +169,7 @@ Where the port had to choose, and why. Newest sections last.
 - **Groups:** a class cannot be subclassed, so a group is a `Group` value. In a cog it is a method without parameters
   that returns the `Group`, and `parent = that_method` refers to it.
 - `CommandTree` methods with keyword arguments are awaited. `copy_global_to` has none and is a plain call. There is one
-  tree per client, so `tree_cls` is replaced by `tree.set_interaction_check` and `tree.set_error_handler`.
+  tree per client, so `tree_cls` is replaced by `tree.set_interaction_check` and `#[bot::tree::error]`.
 - `override=True` is `.override_(true)` on the tree and `replace_command` on a group. Commands are listed by name.
 - `Group` getters are `get_*`, because the plain names are its chainable setters.
 - `default_member_permissions` is sent as a string, as Discord documents; discord.py sends an integer.
@@ -229,3 +229,5 @@ Where the port had to choose, and why. Newest sections last.
   which are always 404. The real address has the hash (checked against the CDN on 2026-12-27), so ours does too.
 - `HelpCommand.remove_mentions`: a wrong lookup makes discord.py replace every mention with `@invalid`. Ours gives
   `@deleted-user` and `@deleted-role`, as that code meant to.
+- An argument that is an unknown name makes the member converter ask Discord and wait up to 30 seconds, as in
+  discord.py. The mock does not answer such queries, so tests of converters use names that exist.
