@@ -345,6 +345,9 @@ pub fn cog(args: TokenStream, mut block: ItemImpl, is_group: bool) -> Result<Tok
     let description =
         description.map(|text| quote!(__definition.description = ::core::option::Option::Some(#text);));
     let Parts { app, commands, children, related, listeners, hooks, .. } = parts;
+    let app_children = app.hybrid_children.iter().map(|(parent, child)| {
+        quote_spanned!(parent.span()=> ::discord::__private::add_app_child(&#parent, #child.clone())?;)
+    });
     let app = app.define(|name| {
         quote!(__definition.app_commands.push(::discord::app_commands::AnyCommand::from(#name.clone()));)
     });
@@ -372,6 +375,7 @@ pub fn cog(args: TokenStream, mut block: ItemImpl, is_group: bool) -> Result<Tok
                 #( let __this = ::std::sync::Arc::clone(__cog); #builds )*
                 #( let __this = ::std::sync::Arc::clone(__cog); #related )*
                 #(#children)*
+                #(#app_children)*
                 #(#loops)*
                 #(#loop_hooks)*
                 #( __definition.commands.push(#roots.clone()); )*

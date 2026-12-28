@@ -190,6 +190,8 @@ Where the port had to choose, and why. Newest sections last.
 ## Hybrid commands
 
 - They are ordinary `Command`s with `is_hybrid()`, `app_command()` and `fallback()`, not separate types.
+- The `parent` of a slash command can be the function of a hybrid group, in place of `@group.app_command.command()`.
+  A `parent` that is not a command is an error when the bot starts, because the macro cannot see it.
 - `hybrid_group` always has `invoke_without_command`, as in discord.py, and so does not accept the argument.
 - A type with both `Converter` and `Transformer` is a text option unless both came from a derive.
 - Flags become options, whose values go back through the flag parser as text. An attachment cannot be one. A member who

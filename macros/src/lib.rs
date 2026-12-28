@@ -277,7 +277,8 @@ pub fn bot_error(args: TokenStream, item: TokenStream) -> TokenStream {
 /// Turns a function into a slash command of every `commands::Bot`, like `@bot.tree.command()`.
 ///
 /// The first parameter is the interaction, and the others are the options. `parent` puts the command
-/// into a group, and `guild` or `guilds` makes it a command of certain servers.
+/// into a group: a `static` with an `app_commands::Group`, or the function of a `#[bot::hybrid_group]` like
+/// `@group.app_command.command()`. `guild` or `guilds` makes it a command of certain servers.
 #[proc_macro_attribute]
 pub fn tree_command(args: TokenStream, item: TokenStream) -> TokenStream {
     expand(args, item, "command", "Bot", app::command)

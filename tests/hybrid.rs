@@ -138,6 +138,11 @@ async fn remove(ctx: Context, name: String) {
     ctx.send(format!("{} {name}", ctx.command().unwrap().qualified_name())).await?;
 }
 
+#[bot::tree::command(parent = tag)]
+async fn slash_only(interaction: Interaction) {
+    interaction.response.send_message("slash only").await?;
+}
+
 #[tokio::test]
 async fn groups_run_their_fallback_and_subcommands() {
     let mut world = bot_world().await;
@@ -152,13 +157,14 @@ async fn groups_run_their_fallback_and_subcommands() {
     let remove = json!([{ "name": "alias", "type": 2, "options": sub("remove", json!([name()])) }]);
     let reply = world.slash(3, "tag", remove.as_array().unwrap().clone()).await;
     assert_eq!(reply["content"], "tag alias remove hi");
+    assert_eq!(world.slash(4, "tag", sub("slash_only", json!([]))).await["content"], "slash only");
 
     let payload = world.app("tag").await;
     assert_eq!(payload["description"], "Manages tags.");
     let mut names: Vec<_> =
         payload["options"].as_array().unwrap().iter().map(|o| o["name"].clone()).collect();
     names.sort_by_key(Value::to_string);
-    assert_eq!(names, ["alias", "create", "show"]);
+    assert_eq!(names, ["alias", "create", "show", "slash_only"]);
 }
 
 // Conversion
@@ -372,4 +378,78 @@ async fn cogs_can_have_hybrid_commands() {
             .iter()
             .any(|c| matches!(c, AnyCommand::Group(g) if g.name() == "shelf"))
     );
+}
+
+/// Hybrid groups whose slash side has children of its own.
+struct Mixed;
+
+#[commands::cog]
+impl Mixed {
+    #[commands::hybrid_group(fallback = "fallback")]
+    async fn first(&self, ctx: Context) {
+        ctx.send("first").await?;
+    }
+
+    #[commands::hybrid_command(parent = first, name = "both")]
+    async fn second_both(&self, ctx: Context) {
+        ctx.send("both").await?;
+    }
+
+    #[app_commands::command(parent = first, name = "second")]
+    async fn second_app(&self, interaction: Interaction) {
+        interaction.response.send_message("app only").await?;
+    }
+
+    #[commands::hybrid_group(parent = first)]
+    async fn nested(&self, ctx: Context) {
+        ctx.send("nested").await?;
+    }
+
+    #[app_commands::command(parent = nested)]
+    async fn child(&self, interaction: Interaction) {
+        interaction.response.send_message("child").await?;
+    }
+}
+
+#[tokio::test]
+async fn hybrid_groups_of_cogs_can_have_children_that_are_only_slash_commands() {
+    let mut world = bot_world().await;
+    world.bot.add_cog(Mixed).await.unwrap();
+    let sub = |name: &str| json!({ "name": name, "type": 1, "options": [] });
+    assert_eq!(world.slash(1, "first", vec![sub("fallback")]).await["content"], "first");
+    assert_eq!(world.slash(2, "first", vec![sub("both")]).await["content"], "both");
+    assert_eq!(world.slash(3, "first", vec![sub("second")]).await["content"], "app only");
+    let deep = vec![json!({ "name": "nested", "type": 2, "options": [sub("child")] })];
+    assert_eq!(world.slash(4, "first", deep).await["content"], "child");
+    assert_eq!(world.say("!first both").await, "both");
+    // The slash-only child is just an argument to the prefix side.
+    assert_eq!(world.say("!first second").await, "first");
+    assert_eq!(world.say("!first nested child").await, "nested");
+}
+
+const LONG: &str = "This description has far more than the one hundred characters that Discord accepts for the \
+                    description of an option.";
+
+/// Long.
+///
+/// Parameters
+/// ----------
+/// documented: str
+///     This description has far more than the one hundred characters that Discord accepts for the
+///     description of an option.
+#[bot::hybrid_command]
+async fn long(_ctx: Context, documented: String, #[describe(LONG)] described: String) {
+    let _ = (documented, described);
+}
+
+#[tokio::test]
+async fn long_descriptions_are_shortened_for_the_slash_command_only() {
+    let world = bot_world().await;
+    let command = world.bot.get_command("long").unwrap();
+    assert!(command.clean_params().iter().all(|param| param.get_description() == Some(LONG)));
+    let payload = world.app("long").await;
+    for option in payload["options"].as_array().unwrap() {
+        let text = option["description"].as_str().unwrap();
+        assert!(text.chars().count() <= 100 && text.ends_with("accepts for the…"), "{text}");
+    }
 }

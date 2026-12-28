@@ -432,6 +432,8 @@ pub fn build(
         return Err(Error::new(extra.span(), "only the name can be given without saying what it is"));
     }
     let help = match &function.doc {
+        // As in discord.py, the doc comment is not read at all then.
+        _ if args.get("help").is_some() => quote!(::core::option::Option::None),
         Some(text) => quote!(::core::option::Option::Some(#text)),
         None => quote!(::core::option::Option::None),
     };

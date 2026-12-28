@@ -494,3 +494,83 @@ async fn names_are_unique_and_prefixes_can_be_mentions() {
     assert_eq!(world.say("?again").await, "?again");
     assert!(!bot.is_owner(&bot.user()).await.unwrap() || bot.get_owner_id().is_some());
 }
+
+/// This is the short description that will appear.
+///
+/// This extended description will also appear in the command description.
+///
+/// Parameters
+/// ----------
+/// ctx: commands.Context
+///     The interaction object.
+/// arg: str
+///     Docstring description of arg.
+///     This is the second line of the arg docstring.
+/// arg2: int
+///     Docstring description of arg2.
+///
+/// Returns
+/// -------
+/// NoneType
+///     This function does not return anything.
+#[commands::command]
+async fn numpy(_ctx: Context, arg: String, #[describe("From the attribute.")] arg2: i64) {
+    let _ = (arg, arg2);
+}
+
+/// Not read.
+///
+/// Parameters
+/// ----------
+/// arg
+///     Not read either.
+#[commands::command(help = "This is the short description that will appear.")]
+async fn explicit(_ctx: Context, arg: String) {
+    let _ = arg;
+}
+
+struct Documented;
+
+#[commands::cog]
+impl Documented {
+    /// Test command
+    ///
+    /// Parameters
+    /// ----------
+    /// arg: str
+    ///     Description of arg.
+    ///     This is the second line of the arg description.
+    #[commands::command]
+    async fn test(&self, _ctx: Context, arg: String) {
+        let _ = arg;
+    }
+}
+
+#[tokio::test]
+async fn doc_comments_describe_the_parameters_of_commands() {
+    let bot = Bot::new("!", Intents::default());
+    bot.add_command(numpy).unwrap();
+    bot.add_command(explicit).unwrap();
+    bot.add_cog(Documented).await.unwrap();
+    let described = |name: &str| {
+        let command = bot.get_command(name).unwrap();
+        let params = command.clean_params().iter().map(|p| p.get_description().map(str::to_owned));
+        (command.help().unwrap(), params.collect::<Vec<_>>())
+    };
+    let (help, params) = described("numpy");
+    assert_eq!(
+        help,
+        "This is the short description that will appear.\n\
+         This extended description will also appear in the command description."
+    );
+    assert_eq!(
+        params,
+        [
+            Some("Docstring description of arg. This is the second line of the arg docstring.".into()),
+            Some("From the attribute.".into())
+        ]
+    );
+    assert_eq!(described("explicit"), ("This is the short description that will appear.".into(), vec![None]));
+    let from_doc = "Description of arg. This is the second line of the arg description.";
+    assert_eq!(described("test"), ("Test command".into(), vec![Some(from_doc.into())]));
+}

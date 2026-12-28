@@ -33,7 +33,7 @@ pub struct locale_str {
     /// Extra information for the translator.
     pub extras: Map<String, Value>,
     /// Whether the user asked for a translation, as opposed to passing a plain string.
-    explicit: bool,
+    pub(super) explicit: bool,
 }
 
 impl locale_str {

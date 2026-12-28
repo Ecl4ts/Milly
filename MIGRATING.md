@@ -544,6 +544,9 @@ async fn about(ctx: Context, topic: String) {
 }
 ```
 
+`@group.app_command.command()`, a slash command without a text version in a hybrid group, is
+`#[bot::tree::command(parent = group)]`, or `#[app_commands::command(parent = group)]` in a cog.
+
 ## Context menus
 
 ```python
@@ -860,6 +863,8 @@ spelled differently or left out, with the reason; it is generated from the parit
 - Comparing roles of different guilds is `None` instead of a `RuntimeError`.
 - `clone` is Rust's, so `clone_channel()` makes a copy of a channel on Discord.
 - `TeamMember.team_id` replaces `team`.
+- Names of users and nicknames are `CompactString`, which takes less memory and works like a `&str`. Where a `String`
+  is needed, write `member.name.to_string()`.
 
 **Calls**
 

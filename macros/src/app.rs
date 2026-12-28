@@ -546,10 +546,9 @@ pub fn command(args: TokenStream, item: ItemFn, target: &str) -> Result<TokenStr
     let ident = function.ident.clone();
     let build = any(&build(&mut function, &args, Callee::Function(&ident))?);
     let parent = match args.get("parent") {
-        Some(parent) => quote_spanned!(parent.span()=> ::core::option::Option::Some(|| {
-            let __parent: &::discord::app_commands::Group = &#parent;
-            ::core::clone::Clone::clone(__parent)
-        })),
+        Some(parent) => quote_spanned!(parent.span()=> ::core::option::Option::Some(
+            || ::discord::__private::IntoAppParent::app_parent(&#parent)
+        )),
         None => quote!(::core::option::Option::None),
     };
     Ok(register(&function, target, &quote!(AppCommand(|| #build, #parent))))
@@ -661,9 +660,12 @@ pub struct Parts {
     /// The names of the methods that are commands, and of the functions that are groups.
     pub commands: Vec<Ident>,
     groups: Vec<Ident>,
+    hybrid_groups: Vec<Ident>,
     builds: Vec<TokenStream>,
     /// Parent and child.
     children: Vec<(Ident, Ident)>,
+    /// The same, for the children of hybrid groups.
+    pub hybrid_children: Vec<(Ident, Ident)>,
     related: Vec<TokenStream>,
 }
 
@@ -680,11 +682,20 @@ impl Parts {
             }
             names
         };
-        Self { commands: named(is_command), groups: named(is_group), ..Self::default() }
+        Self {
+            commands: named(is_command),
+            groups: named(is_group),
+            hybrid_groups: named(|attr| last_name(attr) == "hybrid_group"),
+            ..Self::default()
+        }
     }
 
     fn parent(&mut self, args: &Args, child: &Ident) -> Result<()> {
         if let Some(parent) = args.get("parent") {
+            if let Ok(parent) = sibling(parent, &self.hybrid_groups) {
+                self.hybrid_children.push((parent, variable(child)));
+                return Ok(());
+            }
             let parent = sibling(parent, &self.groups)
                 .map_err(|error| Error::new(error.span(), "this is not an `#[app_commands::group]` here"))?;
             self.children.push((parent, variable(child)));
@@ -770,7 +781,7 @@ impl Parts {
             .iter()
             .chain(&self.commands)
             .map(variable)
-            .filter(|name| self.children.iter().all(|(_, child)| child != name))
+            .filter(|name| self.children.iter().chain(&self.hybrid_children).all(|(_, child)| child != name))
             .map(|name| add(&name));
         quote! {
             #( let __this = ::std::sync::Arc::clone(__cog); #builds )*

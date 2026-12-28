@@ -2,7 +2,7 @@
 
 mod common;
 
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock, Mutex};
 
 use common::{World, world};
 use discord::app_commands::Choice;
@@ -649,4 +649,56 @@ async fn doc_comments_describe_commands_and_parameters() {
         let arg2 = command.get_parameter("arg2").unwrap();
         assert_eq!(arg2.description(), "Docstring description of arg2.", "{name}");
     }
+}
+
+/// A cog where everything that can handle errors does.
+struct Handled(Arc<Mutex<Vec<&'static str>>>);
+
+#[commands::cog]
+impl Handled {
+    #[app_commands::group]
+    fn outer() -> app_commands::Group {
+        app_commands::Group::new("outer", "Outer")
+    }
+
+    #[app_commands::group(parent = outer)]
+    fn inner() -> app_commands::Group {
+        app_commands::Group::new("inner", "Inner")
+    }
+
+    #[app_commands::command(parent = inner)]
+    async fn fails(&self, _interaction: Interaction) {
+        return Err(std::io::Error::other("bang").into());
+    }
+
+    #[app_commands::error(fails)]
+    async fn of_command(&self, _interaction: Interaction, _error: app_commands::AppCommandError) {
+        self.0.lock().unwrap().push("command");
+    }
+
+    #[app_commands::error(inner)]
+    async fn of_inner(&self, _interaction: Interaction, _error: app_commands::AppCommandError) {
+        self.0.lock().unwrap().push("inner");
+    }
+
+    #[app_commands::error(outer)]
+    async fn of_outer(&self, _interaction: Interaction, _error: app_commands::AppCommandError) {
+        self.0.lock().unwrap().push("outer");
+    }
+
+    async fn cog_app_command_error(&self, interaction: Interaction, _error: app_commands::AppCommandError) {
+        self.0.lock().unwrap().push("cog");
+        interaction.response.send_message("handled").await?;
+    }
+}
+
+#[tokio::test]
+async fn errors_go_from_the_command_to_its_groups_and_then_the_cog() {
+    let mut world = bot_world().await;
+    let log = Arc::default();
+    world.bot.add_cog(Handled(Arc::clone(&log))).await.unwrap();
+    let fails = json!([{ "name": "fails", "type": 1, "options": [] }]);
+    let reply = world.slash(1, "outer", vec![json!({ "name": "inner", "type": 2, "options": fails })]).await;
+    assert_eq!(reply["data"]["content"], "handled");
+    assert_eq!(*log.lock().unwrap(), ["command", "inner", "outer", "cog"]);
 }

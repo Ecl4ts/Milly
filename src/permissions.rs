@@ -418,6 +418,12 @@ mod tests {
     }
 
     #[test]
+    fn all_has_every_flag() {
+        let flags = Permissions::VALID_FLAGS.iter().fold(0, |all, (_, bit)| all | bit);
+        assert_eq!(Permissions::all().value(), flags);
+    }
+
+    #[test]
     fn handle_overwrite_denies_before_allowing() {
         let mut perms = Permissions::from_value(0b1010);
         perms.handle_overwrite(0b0101, 0b1111);

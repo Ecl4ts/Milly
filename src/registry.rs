@@ -50,7 +50,7 @@ pub enum Item {
     /// Something to run after a command, or after every command.
     AfterInvoke(Option<fn() -> TypeId>, fn() -> Hook),
     /// An application command, and the group it belongs to.
-    AppCommand(fn() -> Result<AnyCommand>, Option<fn() -> AppGroup>),
+    AppCommand(fn() -> Result<AnyCommand>, Option<fn() -> AppParent>),
     /// The error handler of an application command, which is identified by its function.
     AppCommandError(fn() -> TypeId, fn() -> AppErrorHandler),
     /// The error handler of the command tree.
@@ -107,6 +107,9 @@ fn finish(command: Result<Command>) -> Result<Command> {
             Item::Command(build, Some(parent)) if parent() == function => {
                 add_child(&command, finish(build())?)?;
             }
+            Item::AppCommand(build, Some(parent)) if parent().is_function(function) => {
+                add_app_child(&command, finish_app_command(build())?)?;
+            }
             _ => {}
         }
     }
@@ -155,6 +158,56 @@ pub fn add_child(parent: &Command, child: Command) -> Result<()> {
         return Err(Error::type_(format!("command {name} has the parent {parent}, which is not a group")));
     };
     group.add_command(child)
+}
+
+/// Puts a command that is only a slash command into a hybrid group.
+pub fn add_app_child(parent: &Command, child: impl Into<AnyCommand>) -> Result<()> {
+    let Some(AnyCommand::Group(group)) = parent.app_command() else {
+        return Err(Error::type_(format!("command {parent} is not a hybrid group with a slash command")));
+    };
+    group.add_command(child.into())
+}
+
+/// What `parent = ...` of an application command names.
+pub enum AppParent {
+    /// A group of application commands.
+    Group(AppGroup),
+    /// The function of a hybrid group.
+    Function(TypeId),
+}
+
+impl AppParent {
+    fn is_function(&self, function: TypeId) -> bool {
+        matches!(self, Self::Function(parent) if *parent == function)
+    }
+}
+
+/// What can be the `parent` of an application command. `Marker` keeps the implementations apart.
+#[diagnostic::on_unimplemented(
+    message = "this cannot be the parent of an application command",
+    note = "use a `static` with an `app_commands::Group`, or the function of a `#[bot::hybrid_group]`"
+)]
+pub trait IntoAppParent<Marker> {
+    /// Finds out which of the two it is.
+    fn app_parent(&self) -> AppParent;
+}
+
+impl IntoAppParent<()> for AppGroup {
+    fn app_parent(&self) -> AppParent {
+        AppParent::Group(self.clone())
+    }
+}
+
+impl<F: Fn() -> AppGroup> IntoAppParent<()> for std::sync::LazyLock<AppGroup, F> {
+    fn app_parent(&self) -> AppParent {
+        AppParent::Group(AppGroup::clone(self))
+    }
+}
+
+impl<Marker, F: FnItem<Marker>> IntoAppParent<(Marker,)> for F {
+    fn app_parent(&self) -> AppParent {
+        AppParent::Function(TypeId::of::<F>())
+    }
 }
 
 /// The functions of an extension.
@@ -225,6 +278,14 @@ pub(crate) fn register_client(client: &Client) {
     register_events(client, Target::Client);
 }
 
+/// Without this, a command whose parent is an ordinary function would be missing without a word.
+fn check_parent(bot: &Bot, parent: TypeId) {
+    let is_command = |r: &Registration| matches!(r.item, Item::Command(..)) && (r.function)() == parent;
+    if !inventory::iter::<Registration>().any(is_command) {
+        bot.fail_startup(Error::type_("the `parent` of a command is a function that is not a command"));
+    }
+}
+
 pub(crate) fn register_all(bot: &Bot) {
     register_events(bot, Target::Bot);
     for registration in inventory::iter::<Registration>().filter(|r| r.target == Target::Bot) {
@@ -233,9 +294,19 @@ pub(crate) fn register_all(bot: &Bot) {
                 Ok(command) => bot.add_registered(command),
                 Err(error) => bot.fail_startup(error),
             },
+            // `finish` adds these to the command that is their parent.
+            Item::Command(_, Some(parent)) => check_parent(bot, parent()),
             Item::AppCommand(build, parent) => {
+                let parent = match parent.map(|parent| parent()) {
+                    Some(AppParent::Function(parent)) => {
+                        check_parent(bot, parent);
+                        continue;
+                    }
+                    Some(AppParent::Group(group)) => Some(group),
+                    None => None,
+                };
                 let added = finish_app_command(build())
-                    .and_then(|command| add_app_command(&bot.tree(), command, parent.map(|parent| parent())));
+                    .and_then(|command| add_app_command(&bot.tree(), command, parent));
                 if let Err(error) = added {
                     bot.fail_startup(error);
                 }

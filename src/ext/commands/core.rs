@@ -12,7 +12,7 @@ use super::converter::Given;
 use super::cooldowns::{ConcurrencySlot, CooldownMapping, MaxConcurrency};
 use super::parameters::{AnyArg, Parameter, ParameterKind};
 use super::{CheckFailure, CommandError, CommandRegistrationError, Context};
-use crate::app_commands::commands::ParameterData;
+use crate::app_commands::commands::{ParameterData, numpy_parameters};
 use crate::app_commands::{self, AnyCommand, AppCommandError};
 use crate::errors::{Error, Result};
 use crate::events::guarded;
@@ -39,6 +39,31 @@ impl Arguments {
             .map(|value| *value)
             .map_err(|_| Error::type_(format!("the argument \"{name}\" of a command has the wrong type")))
     }
+}
+
+/// Takes the descriptions of parameters out of a doc comment with a NumPy `Parameters` section. What is
+/// before that section is the help text, with one line per paragraph.
+fn describe_from_doc(params: Vec<Parameter>, doc: &str) -> (Vec<Parameter>, Option<String>) {
+    let lines: Vec<&str> = doc.lines().collect();
+    let heading = lines.windows(2).position(|pair| {
+        let title = pair[0].trim().to_ascii_lowercase();
+        ["parameter", "parameters"].contains(&&*title)
+            && pair[1].len() >= 3
+            && pair[1].bytes().all(|byte| byte == b'-')
+    });
+    let Some(heading) = heading else { return (params, Some(doc.to_owned())) };
+    let section = lines[heading + 2..].join("\n");
+    let found = numpy_parameters(&section);
+    let describe = |param: Parameter| {
+        let text = found.iter().find(|(name, _)| *name == param.name() || *name == param.displayed_name());
+        match text {
+            Some((_, text)) if param.get_description().is_none() => param.description(text),
+            _ => param,
+        }
+    };
+    let paragraphs = lines[..heading].split(|line| line.is_empty()).filter(|lines| !lines.is_empty());
+    let help = paragraphs.map(|lines| lines.join(" ")).collect::<Vec<_>>().join("\n");
+    (params.into_iter().map(describe).collect(), Some(help))
 }
 
 /// What `ext.commands` makes of an error from the user's code.
@@ -185,11 +210,15 @@ impl Command {
         module: &'static str,
         callback: impl Fn(Context, Arguments) -> Fut + Send + Sync + 'static,
         params: Vec<Parameter>,
-        help: Option<&str>,
+        doc: Option<&str>,
     ) -> Self
     where
         Fut: Future<Output = Result<()>> + Send + 'static,
     {
+        let (params, help) = match doc {
+            Some(doc) => describe_from_doc(params, doc),
+            None => (params, None),
+        };
         Self(Arc::new(Inner {
             params,
             callback: Arc::new(move |ctx, args| Box::pin(callback(ctx, args))),
@@ -199,7 +228,7 @@ impl Command {
                 name: name.to_owned(),
                 enabled: true,
                 ignore_extra: true,
-                help: help.map(str::to_owned),
+                help,
                 ..Attrs::default()
             }),
             on_error: RwLock::default(),

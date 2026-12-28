@@ -89,23 +89,39 @@ pub fn shorten(text: &str) -> String {
     result
 }
 
+/// The name of a parameter at the start of a line of a doc comment, and the rest of the line.
+fn documented_name(mut text: &str) -> Option<(&str, &str)> {
+    for _ in 0..2 {
+        text = text.strip_prefix("\\*").or_else(|| text.strip_prefix('*')).unwrap_or(text);
+    }
+    let end = text.find(|c: char| !(c.is_alphanumeric() || c == '_')).unwrap_or(text.len());
+    (end > 0).then(|| text.split_at(end))
+}
+
+/// The description that starts with `first` and goes on in the indented lines after it.
+fn documented_text(first: &str, rest: &[&str]) -> Option<String> {
+    let more = rest.iter().take_while(|line| line.starts_with([' ', '\t']) && !line.trim().is_empty());
+    let text = [first].into_iter().chain(more.copied()).map(str::trim).collect::<Vec<_>>().join(" ");
+    Some(text.trim().to_owned()).filter(|text| !text.is_empty())
+}
+
+/// The names and descriptions of parameters in the NumPy style.
+pub(crate) fn numpy_parameters(doc: &str) -> Vec<(&str, String)> {
+    let lines: Vec<&str> = doc.lines().collect();
+    let mut found = Vec::new();
+    for (i, line) in lines.iter().enumerate() {
+        if let Some((name, rest)) = documented_name(line)
+            && (rest.trim().is_empty() || rest.trim_start().starts_with(':') || rest.starts_with([' ', '\t']))
+            && let Some(text) = documented_text("", &lines[i + 1..])
+        {
+            found.push((name, text));
+        }
+    }
+    found
+}
+
 /// Finds what the doc comment of a command says about its parameters, in the Google, Sphinx and NumPy styles.
 fn documented_parameters(doc: &str) -> HashMap<String, String> {
-    fn word(text: &str) -> Option<(&str, &str)> {
-        let mut text = text;
-        for _ in 0..2 {
-            text = text.strip_prefix("\\*").or_else(|| text.strip_prefix('*')).unwrap_or(text);
-        }
-        let end = text.find(|c: char| !(c.is_alphanumeric() || c == '_')).unwrap_or(text.len());
-        (end > 0).then(|| text.split_at(end))
-    }
-    /// The description that starts with `first` and goes on in the indented lines after it.
-    fn description(first: &str, rest: &[&str]) -> Option<String> {
-        let more = rest.iter().take_while(|line| line.starts_with([' ', '\t']) && !line.trim().is_empty());
-        let text = [first].into_iter().chain(more.copied()).map(str::trim).collect::<Vec<_>>().join(" ");
-        Some(shorten(&text)).filter(|text| !text.is_empty())
-    }
-
     let lines: Vec<&str> = doc.lines().collect();
     let indented: Vec<&str> =
         lines.iter().filter(|line| line.starts_with("  ") || line.starts_with('\t')).copied().collect();
@@ -120,33 +136,29 @@ fn documented_parameters(doc: &str) -> HashMap<String, String> {
     let mut found = HashMap::new();
     let mut add = |name: &str, text: Option<String>| {
         if let Some(text) = text {
-            found.insert(name.to_owned(), text);
+            found.insert(name.to_owned(), shorten(&text));
         }
     };
     for (i, line) in section.iter().enumerate() {
-        let Some((name, rest)) = word(line) else { continue };
+        let Some((name, rest)) = documented_name(line) else { continue };
         let rest = rest.trim_start();
         let rest = match rest.strip_prefix('(') {
             Some(type_) => type_.split_once(')').map_or("", |(_, rest)| rest.trim_start()),
             None => rest,
         };
         if let Some(text) = rest.strip_prefix(':') {
-            add(name, description(text, &section[i + 1..]));
+            add(name, documented_text(text, &section[i + 1..]));
         }
     }
     for (i, line) in lines.iter().enumerate() {
-        if let Some((name, rest)) = line.strip_prefix(":param ").and_then(word)
+        if let Some((name, rest)) = line.strip_prefix(":param ").and_then(documented_name)
             && let Some(text) = rest.strip_prefix(':').filter(|text| text.starts_with([' ', '\t']))
         {
-            add(name, description(text, &lines[i + 1..]));
+            add(name, documented_text(text, &lines[i + 1..]));
         }
     }
-    for (i, line) in lines.iter().enumerate() {
-        if let Some((name, rest)) = word(line)
-            && (rest.trim().is_empty() || rest.trim_start().starts_with(':') || rest.starts_with([' ', '\t']))
-        {
-            add(name, description("", &lines[i + 1..]));
-        }
+    for (name, text) in numpy_parameters(doc) {
+        add(name, Some(text));
     }
     found
 }
@@ -728,6 +740,10 @@ impl Command {
         for param in &mut params {
             if param.description.is_none() {
                 param.description = documented.get(param.name).map(|text| text.as_str().into());
+            }
+            // Discord refuses more than 100 characters. A `locale_str` is left alone, as in discord.py.
+            if let Some(text) = param.description.as_mut().filter(|text| !text.explicit) {
+                *text = shorten(text).into();
             }
         }
         for (i, param) in params.iter().enumerate() {
