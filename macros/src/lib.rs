@@ -1,4 +1,4 @@
-//! Attribute and derive macros for `discordpy-rs`. Use them through that crate, not directly.
+//! Attribute and derive macros for `milly`. Use them through that crate, not directly.
 #![deny(missing_docs)]
 
 mod app;

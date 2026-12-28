@@ -1,4 +1,4 @@
-# Rust port of discord.py
+# Discord.rs: a Rust port of discord.py
 
 A Rust library for Discord bots that feels as close to discord.py as valid Rust allows: someone who
 knows discord.py should be able to guess the Rust version of almost anything and be right. It will be

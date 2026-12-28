@@ -5,10 +5,9 @@ Where the port had to choose, and why. Newest sections last.
 ## Versions and names
 
 - **discord.py 2.7.1** is the newest stable version on PyPI (checked 2026-12-26) and is what is ported.
-- **Package name (working):** `discordpy-rs`, with `discordpy-rs-macros` for the macros. The import name is
-  `discord`. The owner picks the final name; it appears in `Cargo.toml`, `macros/Cargo.toml`, `src/lib.rs`-level
-  imports of the macro crate and the README. Free on crates.io on the same day: `rapcord`, `discord-py-rs`,
-  `discordpy`, `discord-py`, `discord-dpy`, `dpy-rs`, `discord-port`.
+- **Name:** the project is called Discord.rs. Crate names cannot contain a dot, and `discord-rs` and `discordrs` belong
+  to others on crates.io, so the owner named the crates `milly` and `milly-macros` (both free on 2026-12-28). The
+  import name is still `discord`.
 - **Rust:** edition 2024, stable. The minimum supported version is recorded in `Cargo.toml`.
 
 ## Dependencies

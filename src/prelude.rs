@@ -26,7 +26,7 @@ pub use crate::{ui, utils};
 
 /// The attributes of discord.py's `@bot.…` decorators.
 pub mod bot {
-    pub use discordpy_rs_macros::{
+    pub use milly_macros::{
         bot_after_invoke as after_invoke, bot_before_invoke as before_invoke, bot_check as check,
         bot_check_once as check_once, bot_command as command, bot_error as error, bot_event as event,
         bot_group as group, bot_hybrid_command as hybrid_command, bot_hybrid_group as hybrid_group,
@@ -35,7 +35,7 @@ pub mod bot {
 
     /// The attributes of discord.py's `@bot.tree.…` decorators.
     pub mod tree {
-        pub use discordpy_rs_macros::{
+        pub use milly_macros::{
             tree_command as command, tree_context_menu as context_menu, tree_error as error,
         };
     }
@@ -43,5 +43,5 @@ pub mod bot {
 
 /// The attributes of discord.py's `@client.…` decorators.
 pub mod client {
-    pub use discordpy_rs_macros::client_event as event;
+    pub use milly_macros::client_event as event;
 }

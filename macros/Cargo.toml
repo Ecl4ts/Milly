@@ -1,10 +1,11 @@
 [package]
-name = "discordpy-rs-macros"
-description = "Attribute and derive macros for discordpy-rs"
+name = "milly-macros"
+description = "Attribute and derive macros for Discord.rs"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
 
 [lib]
 proc-macro = true

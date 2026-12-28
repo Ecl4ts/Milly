@@ -1,6 +1,6 @@
 [package]
 name = "discord-mock"
-description = "A fake Discord server for the tests of discordpy-rs"
+description = "A fake Discord server for the tests of Discord.rs"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

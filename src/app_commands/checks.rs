@@ -27,7 +27,7 @@ use crate::internal::{BoxFuture, Mutex};
 use crate::registry::CheckResult;
 use crate::utils::DateTime;
 use crate::{Interaction, PermissionOverwrite, Permissions};
-pub use discordpy_rs_macros::{
+pub use milly_macros::{
     app_bot_has_permissions as bot_has_permissions, app_cooldown as cooldown,
     app_dynamic_cooldown as dynamic_cooldown, app_has_any_role as has_any_role,
     app_has_permissions as has_permissions, app_has_role as has_role,

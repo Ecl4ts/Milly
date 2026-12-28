@@ -12,7 +12,8 @@ pub mod tree;
 pub use crate::ext::commands::{Range, Timestamp};
 pub use checks::{Check, Cooldown, CooldownCheck, IntoCheck, check};
 pub use commands::{AnyCommand, Command, ContextMenu, ContextMenuTarget, Group, Parameter};
-pub use discordpy_rs_macros::{
+pub use errors::{AppCommandError, CheckFailure};
+pub use milly_macros::{
     AppEnum as Enum, AppUnion as Union, app_allowed_contexts as allowed_contexts,
     app_allowed_installs as allowed_installs, app_autocomplete as autocomplete, app_check as check,
     app_choices as choices, app_command as command, app_context_menu as context_menu,
@@ -21,7 +22,6 @@ pub use discordpy_rs_macros::{
     app_guilds as guilds, app_private_channel_only as private_channel_only, app_rename as rename,
     app_user_install as user_install,
 };
-pub use errors::{AppCommandError, CheckFailure};
 pub use models::*;
 pub use namespace::{Namespace, OptionValue};
 pub use transformers::{ChoiceType, SlashParameter, Transform, Transformer};

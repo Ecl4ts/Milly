@@ -591,50 +591,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "discordpy-rs"
-version = "0.1.0"
-dependencies = [
- "aes-gcm 0.11.1",
- "base64",
- "bytes",
- "chacha20poly1305 0.11.0",
- "chrono",
- "compact_str",
- "davey",
- "discord-mock",
- "discordpy-rs-macros",
- "fastrand",
- "flate2",
- "futures-core",
- "futures-util",
- "inventory",
- "log",
- "openmls",
- "openmls_basic_credential",
- "openmls_rust_crypto",
- "opus",
- "regex-lite",
- "reqwest",
- "rustls",
- "rustls-platform-verifier",
- "serde",
- "serde_json",
- "tokio",
- "tokio-tungstenite",
- "trybuild",
- "zstd",
-]
-
-[[package]]
-name = "discordpy-rs-macros"
-version = "0.1.0"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 3.0.10",
-]
-
-[[package]]
 name = "displaydoc"
 version = "0.2.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1757,6 +1713,50 @@ name = "memchr"
 version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
+
+[[package]]
+name = "milly"
+version = "0.1.0"
+dependencies = [
+ "aes-gcm 0.11.1",
+ "base64",
+ "bytes",
+ "chacha20poly1305 0.11.0",
+ "chrono",
+ "compact_str",
+ "davey",
+ "discord-mock",
+ "fastrand",
+ "flate2",
+ "futures-core",
+ "futures-util",
+ "inventory",
+ "log",
+ "milly-macros",
+ "openmls",
+ "openmls_basic_credential",
+ "openmls_rust_crypto",
+ "opus",
+ "regex-lite",
+ "reqwest",
+ "rustls",
+ "rustls-platform-verifier",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-tungstenite",
+ "trybuild",
+ "zstd",
+]
+
+[[package]]
+name = "milly-macros"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
 
 [[package]]
 name = "mime"

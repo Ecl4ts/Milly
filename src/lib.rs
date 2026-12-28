@@ -1,4 +1,4 @@
-//! A Rust library for writing Discord bots that feels like discord.py.
+//! Discord.rs: a Rust library for writing Discord bots that feels like discord.py.
 //!
 //! ```no_run
 //! use discord::prelude::*;

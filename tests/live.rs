@@ -13,9 +13,10 @@ use discord::{
     Poll, Result, Webhook,
 };
 
-const PREFIX: &str = "dpyrs-test-";
+/// Without "discord", which Discord refuses in the names of webhooks.
+const PREFIX: &str = "drs-test-";
 /// Names of emojis cannot have a hyphen.
-const EMOJI_PREFIX: &str = "dpyrs_test_";
+const EMOJI_PREFIX: &str = "drs_test_";
 /// A transparent image of one pixel.
 const PNG: &[u8] = &[
     0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0x0D, b'I', b'H', b'D', b'R', 0, 0, 0, 1, 0, 0,
@@ -244,7 +245,7 @@ async fn community(guild: Guild) -> Result<()> {
     Ok(())
 }
 
-#[bot::tree::command(name = "dpyrs-test-hello")]
+#[bot::tree::command(name = "drs-test-hello")]
 /// Says hello.
 async fn hello(interaction: Interaction) {
     interaction.response.send_message("Hello").await?;
@@ -259,7 +260,7 @@ async fn application_commands(bot: Bot, guild: Guild) -> Result<()> {
     }
     bot.tree().copy_global_to(&guild)?;
     let synced = bot.tree().sync().guild(&guild).await?;
-    assert_eq!(synced.iter().map(|command| command.name.as_str()).collect::<Vec<_>>(), ["dpyrs-test-hello"]);
+    assert_eq!(synced.iter().map(|command| command.name.as_str()).collect::<Vec<_>>(), ["drs-test-hello"]);
     synced[0].delete().await?;
     Ok(())
 }
@@ -284,7 +285,7 @@ async fn live() {
     let channel =
         guild.create_text_channel(format!("{PREFIX}messages")).await.expect("could not create a channel");
     channel
-        .create_thread("dpyrs-test-open")
+        .create_thread("drs-test-open")
         .type_(ChannelType::PublicThread)
         .await
         .expect("could not create a thread");

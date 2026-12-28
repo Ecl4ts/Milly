@@ -56,7 +56,7 @@ use std::time::Duration;
 use chrono::{MappedLocalTime, NaiveDateTime, NaiveTime, Offset, TimeDelta, TimeZone, Utc};
 use tokio::sync::{Notify, watch};
 
-pub use discordpy_rs_macros::{
+pub use milly_macros::{
     tasks_after_loop as after_loop, tasks_before_loop as before_loop, tasks_error as error,
     tasks_loop as loop_,
 };

@@ -34,7 +34,7 @@ They are off by default. Copy `.env.example` to `.env`, fill in a bot token and 
 cargo test --all-features --test live -- --ignored --test-threads=1
 ```
 
-They only touch that server, prefix what they create with `dpyrs-test-` and delete only things with that prefix.
+They only touch that server, prefix what they create with `drs-test-` and delete only things with that prefix.
 `MANUAL_TEST.md` covers what needs a person to click. Never commit a token.
 
 ## Memory

@@ -1,4 +1,4 @@
-# discordpy-rs
+# Discord.rs
 
 A Rust library for writing Discord bots that feels like [discord.py](https://github.com/Rapptz/discord.py). If you know
 discord.py, you can guess the Rust version of almost anything: the names, the structure and the behaviour are the same.
@@ -6,14 +6,14 @@ discord.py, you can guess the Rust version of almost anything: the names, the st
 It is a port of discord.py 2.7.1, written from scratch in Rust, and covers all of it: the gateway and REST API, prefix
 commands, slash commands, views and modals, background tasks, webhooks, sharding and voice (sending audio).
 
-**Status:** new, and tested against a mock Discord server only so far. Try it on a test server before you rely on it.
-
+**Status:** new. It passes its tests on a real Discord server, but no real bot has relied on it yet, so try yours on a test
+server first.
 
 ## Quickstart
 
 ```sh
 cargo new my-bot && cd my-bot
-cargo add discordpy-rs
+cargo add milly
 cargo add tokio --features macros,rt-multi-thread
 ```
 
@@ -66,7 +66,7 @@ Commands need no registration: the attribute does it, like a decorator.
 
 - Coming from Python? [MIGRATING.md](MIGRATING.md) shows both languages side by side and lists every difference.
 - The [examples](examples) are ports of discord.py's own.
-- The API documentation is on [docs.rs](https://docs.rs/discordpy-rs). The crate is imported as `discord`.
+- The API documentation is on [docs.rs](https://docs.rs/milly). The crate is called `milly` and imported as `discord`.
 
 ## Features
 

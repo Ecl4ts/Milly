@@ -6,14 +6,16 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.88"
 license = "MIT"
+repository = "https://github.com/Ecl4ts/Milly"
 
 [package]
-name = "discordpy-rs"
+name = "milly"
 description = "A Rust library for writing Discord bots that feels like discord.py"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
 readme = "README.md"
 keywords = ["discord", "bot", "discord-api", "discordpy", "chat"]
 categories = ["api-bindings", "asynchronous", "network-programming"]
@@ -35,7 +37,7 @@ voice = ["gateway", "dep:davey", "dep:opus", "dep:aes-gcm", "dep:chacha20poly130
 blocking = []
 
 [dependencies]
-discordpy-rs-macros = { path = "macros", version = "=0.1.0" }
+milly-macros = { path = "macros", version = "=0.1.0" }
 base64 = "0.23"
 bytes = "1.12"
 compact_str = { version = "0.10.0", default-features = false, features = ["std", "serde"] }
