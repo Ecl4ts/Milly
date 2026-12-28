@@ -710,6 +710,7 @@ impl<A: LoopArgs> Loop<A> {
             exceptions: RwLock::new(vec![
                 exception::<std::io::Error>(),
                 exception::<reqwest::Error>(),
+                #[cfg(feature = "gateway")]
                 exception::<tokio_tungstenite::tungstenite::Error>(),
                 exception::<ConnectionClosed>(),
                 exception::<tokio::time::error::Elapsed>(),

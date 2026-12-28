@@ -25,6 +25,8 @@
 #![deny(missing_docs)]
 #![deny(unsafe_op_in_unsafe_fn)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
+// Without the gateway much of the cache is only there for its types.
+#![cfg_attr(not(feature = "gateway"), allow(dead_code, unused_imports))]
 
 // Lets the generated `::discord::` paths work in this crate's own tests.
 extern crate self as discord;
@@ -121,6 +123,7 @@ pub use channel_requests::*;
 pub use client::*;
 pub use collectible::Collectible;
 pub use colour::{Color, Colour};
+pub use compact_str::CompactString;
 pub use components::*;
 pub use embeds::*;
 pub use emoji::*;

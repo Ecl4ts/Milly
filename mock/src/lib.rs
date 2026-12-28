@@ -435,7 +435,7 @@ impl Gateway {
             "user": data::bot_user(),
             "guilds": unavailable,
             "session_id": "mock-session",
-            "resume_gateway_url": Value::Null,
+            "resume_gateway_url": format!("ws://{}", self.socket.get_ref().local_addr().unwrap()),
             "application": { "id": data::BOT_ID.to_string(), "flags": 0 },
         });
         self.event("READY", ready).await;

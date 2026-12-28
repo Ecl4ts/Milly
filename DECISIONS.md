@@ -18,11 +18,18 @@ Where the port had to choose, and why. Newest sections last.
 - `log` and not `tracing`: it is what Python's `logging` maps to, and `tracing` users can bridge it.
 - `chrono` for times, `inventory` for decorators that register themselves.
 
+- The feature `gateway` (on through the default `zlib`; `zstd` and `voice` need it too) holds the WebSocket and
+  `Client::{connect, start, run}`. `default-features = false` is the webhooks-only build. The models stay, because
+  messages that webhooks return use them.
+
 ## Models
 
 - **Handles are snapshots.** discord.py mutates models in place, so a `Guild` you hold changes under you. Public
   fields cannot do that safely in Rust. Here an update puts a new snapshot in the cache; fields on a handle stay as
   they were when you got it, and methods that return collections read the live cache.
+- **`user.name`, `user.global_name` and `member.nick` are `CompactString`s**, not `String`s. It is used the same way
+  (`==`, `format!`, `&str`), but names of up to 24 bytes need no allocation. That is a tenth of the memory of a
+  large bot. `user.name.to_string()` gives a `String`.
 - **`message.author` is `MemberOrUser`** (discord.py: `Union[Member, User]`), `message.channel` is
   `MessageableChannel`, `get_channel` returns `Channel`. These enums dereference to what all variants share, so
   `message.author.name` and `message.channel.id` work without matching.
@@ -222,6 +229,8 @@ Where the port had to choose, and why. Newest sections last.
 - `Guild::voice_client()` and `Client::voice_clients()` give `VoiceClient`s. A connection made with `cls` is found with
   `guild.voice_protocol::<T>()`, because Rust needs to know the type.
 - A probed bitrate is at least 512 kbit/s. That looks like a mistake in discord.py (`max` for `min`) but is kept.
+- An argument that is an unknown name makes the member converter ask Discord and wait up to 30 seconds, as in
+  discord.py. The mock does not answer such queries, so tests of converters use names that exist.
 
 ## Bugs of discord.py that are not copied
 
@@ -229,5 +238,3 @@ Where the port had to choose, and why. Newest sections last.
   which are always 404. The real address has the hash (checked against the CDN on 2026-12-27), so ours does too.
 - `HelpCommand.remove_mentions`: a wrong lookup makes discord.py replace every mention with `@invalid`. Ours gives
   `@deleted-user` and `@deleted-role`, as that code meant to.
-- An argument that is an unknown name makes the member converter ask Discord and wait up to 30 seconds, as in
-  discord.py. The mock does not answer such queries, so tests of converters use names that exist.

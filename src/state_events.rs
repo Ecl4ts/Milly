@@ -63,8 +63,8 @@ fn user_changed(a: &UserData, b: &UserData) -> bool {
         || a.avatar != b.avatar
         || a.global_name != b.global_name
         || a.public_flags != b.public_flags
-        || a.avatar_decoration_data != b.avatar_decoration_data
-        || a.primary_guild != b.primary_guild
+        || a.decoration_data() != b.decoration_data()
+        || a.primary_guild_data() != b.primary_guild_data()
 }
 
 impl ConnectionState {

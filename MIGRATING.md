@@ -487,7 +487,7 @@ use discord::prelude::*;
 #[bot::tree::command]
 #[app_commands::checks::has_permissions(send_messages = true)]
 async fn hello(interaction: Interaction, #[describe("Who to greet")] member: Option<Member>) {
-    let name = member.map_or("you".to_owned(), |member| member.name.clone());
+    let name = member.map_or("you".to_owned(), |member| member.name.to_string());
     interaction.response.send_message(format!("Hello, {name}!")).ephemeral(true).await?;
 }
 

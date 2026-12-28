@@ -29,9 +29,15 @@ For whoever continues this work. `CLAUDE.md` has the rules and the architecture.
   Tests: `tests/voice.rs` (a fake voice server and a second DAVE member), `tests/ffmpeg.rs` (a fake FFmpeg). Not tried
   against real Discord or a real FFmpeg yet.
 
-## Next, in this order (work on `main`, no parallel branches)
+- **Phase 9, parity sweep:** nothing is `missing` in the manifest. `DIFFERENCES.md` lists every renamed or left out item.
+- **Phase 10, memory:** 55.2 MB against 168.8 MB of discord.py (33%) with 1,000 guilds and 100,000 members. See
+  `bench/README.md`.
+- **Phase 11, release:** `README.md`, `MIGRATING.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, CI, live tests (`tests/live.rs`),
+  a bot for testing by hand (`examples/manual_test.rs` with `MANUAL_TEST.md`), the webhooks-only build.
 
-1. Phases 9 to 11 as in the brief: parity sweep, memory, release.
+## Next
+
+1. Create `.env` from `.env.example`, run the live tests and go through `MANUAL_TEST.md`.
 
 ## Known problems
 

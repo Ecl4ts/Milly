@@ -5,3 +5,6 @@ This project follows [Semantic Versioning](https://semver.org). Before 1.0, a mi
 ## 0.1.0 (not yet published)
 
 First version: a port of discord.py 2.7.1. [MIGRATING.md](MIGRATING.md) lists what differs.
+
+- Memory: 55 MB with 1,000 guilds and 100,000 members, where discord.py needs 169 MB ([how it was measured](bench/README.md)).
+- `default-features = false` gives a build for webhooks and REST requests only.

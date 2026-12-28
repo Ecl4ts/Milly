@@ -488,6 +488,13 @@ rust = "discord::X"
         ):
             self.assertIn(text, out)
 
+    def test_differences(self):
+        entry = {'id': 'discord.User.x', 'kind': 'attribute', 'reason': 'because'}
+        text = parity.differences({'version': '1', 'entries': [
+            entry | {'status': 'renamed', 'rust': 'discord::User::y'}, entry | {'id': 'discord.User.z', 'status': 'done'}]})
+        self.assertIn('| `User.x` | `User::y` | because |', text)
+        self.assertNotIn('User.z', text)
+
     def test_report(self):
         self.link()
         code, out = self.run_tool('report')

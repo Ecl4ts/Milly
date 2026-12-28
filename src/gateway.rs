@@ -6,17 +6,24 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+#[cfg(feature = "gateway")]
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use serde_json::json;
 use serde_json::value::RawValue;
+#[cfg(feature = "gateway")]
 use tokio::net::TcpStream;
 use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
+#[cfg(feature = "gateway")]
 use tokio_tungstenite::tungstenite::Message as Frame;
+#[cfg(feature = "gateway")]
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+#[cfg(feature = "gateway")]
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
+#[cfg(feature = "gateway")]
 use tokio_tungstenite::tungstenite::protocol::{CloseFrame, WebSocketConfig};
+#[cfg(feature = "gateway")]
 use tokio_tungstenite::{Connector, MaybeTlsStream, WebSocketStream};
 
 use crate::errors::{ConnectionClosed, Error, Result};
@@ -24,6 +31,7 @@ use crate::events;
 use crate::internal::Mutex;
 use crate::state::State;
 
+#[cfg(feature = "gateway")]
 pub(crate) type WebSocket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 const DISPATCH: u8 = 0;
@@ -35,6 +43,7 @@ const INVALIDATE_SESSION: u8 = 9;
 const HELLO: u8 = 10;
 const HEARTBEAT_ACK: u8 = 11;
 
+#[cfg(feature = "gateway")]
 /// Opens a WebSocket, going through the client's proxy if one is set.
 pub(crate) async fn ws_connect(
     url: &str,
@@ -62,6 +71,7 @@ pub(crate) async fn ws_connect(
     Ok(socket)
 }
 
+#[cfg(feature = "gateway")]
 /// Asks an HTTP proxy for a tunnel.
 async fn proxy_connect(
     proxy: &str,
@@ -97,6 +107,7 @@ async fn proxy_connect(
     Ok(stream)
 }
 
+#[cfg(feature = "gateway")]
 /// Undoes transport compression. One stream covers the whole connection, so it keeps its state.
 enum Inflater {
     #[cfg(feature = "zstd")]
@@ -107,6 +118,7 @@ enum Inflater {
     None,
 }
 
+#[cfg(feature = "gateway")]
 impl Inflater {
     #[cfg(feature = "zstd")]
     const COMPRESSION_TYPE: Option<&'static str> = Some("zstd-stream");
@@ -291,6 +303,7 @@ pub(crate) enum Exit {
     Shutdown,
 }
 
+#[cfg(feature = "gateway")]
 #[derive(Deserialize)]
 struct Payload<'a> {
     op: u8,
@@ -302,6 +315,7 @@ struct Payload<'a> {
     d: Option<&'a RawValue>,
 }
 
+#[cfg(feature = "gateway")]
 struct Connection<'a> {
     state: &'a State,
     shard: &'a Arc<Shard>,
@@ -313,6 +327,7 @@ struct Connection<'a> {
     heartbeat: Option<tokio::time::Interval>,
 }
 
+#[cfg(feature = "gateway")]
 /// Connects and processes events until the connection ends.
 pub(crate) async fn run(
     state: &State,
@@ -367,6 +382,7 @@ pub(crate) async fn run(
     result
 }
 
+#[cfg(feature = "gateway")]
 impl Connection<'_> {
     async fn send_raw(&mut self, payload: String) -> Result<()> {
         if self.debug {
@@ -633,7 +649,7 @@ impl Connection<'_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "gateway"))]
 mod tests {
     use super::*;
 

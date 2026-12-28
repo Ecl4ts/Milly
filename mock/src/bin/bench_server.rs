@@ -59,7 +59,12 @@ fn guild(index: u64, members: u64, random: &mut Random) -> Value {
             let mut channel = data::channel(id(3, index * 30 + n), &random.name(), if n % 5 == 4 { 2 } else { 0 });
             channel["guild_id"] = guild_id.to_string().into();
             channel["position"] = n.into();
-            channel["topic"] = format!("{} {}", random.name(), random.name()).into();
+            if n % 5 == 4 {
+                channel["bitrate"] = 64_000.into();
+                channel["user_limit"] = 0.into();
+            } else {
+                channel["topic"] = format!("{} {}", random.name(), random.name()).into();
+            }
             let overwrites = roles.iter().take(3).map(|role| {
                 json!({ "id": role.to_string(), "type": 0, "allow": random.below(1 << 31).to_string(), "deny": "0" })
             });

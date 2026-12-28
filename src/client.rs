@@ -517,12 +517,14 @@ impl Client {
         Ok(())
     }
 
+    #[cfg(feature = "gateway")]
     /// Connects to the gateway and processes events until the client is closed. Call
     /// [`login`](Self::login) first.
     pub fn connect(&self) -> Connect {
         Connect::new(self.clone())
     }
 
+    #[cfg(feature = "gateway")]
     /// Keeps one shard connected.
     async fn run_shard(&self, shard: Arc<Shard>, reconnect: bool, mut initial: bool) -> Result<()> {
         // Only clients that shard automatically name the shard in events and retry the first connection.
@@ -599,6 +601,7 @@ impl Client {
         Ok(())
     }
 
+    #[cfg(feature = "gateway")]
     /// Launches all shards one after another and keeps them connected. An error that ends one ends them all.
     async fn run_shards(&self, reconnect: bool) -> Result<()> {
         let shards = &self.state.shards;
@@ -631,11 +634,13 @@ impl Client {
         result
     }
 
+    #[cfg(feature = "gateway")]
     /// Logs in and connects. Unlike [`run`](Self::run) it leaves logging and Ctrl+C to you.
     pub fn start(&self, token: impl AsRef<str>) -> Start {
         Start::new(self.clone(), token.as_ref().to_owned())
     }
 
+    #[cfg(feature = "gateway")]
     /// Logs in and runs until the client is closed, with logging and Ctrl+C handled for you.
     ///
     /// ```no_run
@@ -735,6 +740,7 @@ impl AddView {
     }
 }
 
+#[cfg(feature = "gateway")]
 builder! {
     /// The request made by [`Client::connect`].
     pub struct Connect => () {
@@ -745,6 +751,7 @@ builder! {
     }
 }
 
+#[cfg(feature = "gateway")]
 impl Connect {
     async fn run(self) -> Result<()> {
         let state = &self.client.state;
@@ -759,6 +766,7 @@ impl Connect {
     }
 }
 
+#[cfg(feature = "gateway")]
 builder! {
     /// The request made by [`Client::start`].
     pub struct Start => () {
@@ -768,6 +776,7 @@ builder! {
     }
 }
 
+#[cfg(feature = "gateway")]
 impl Start {
     async fn run(self) -> Result<()> {
         if let Ok(bot) = Bot::from_client(&self.client) {
@@ -778,6 +787,7 @@ impl Start {
     }
 }
 
+#[cfg(feature = "gateway")]
 builder! {
     /// The request made by [`Client::run`].
     pub struct Run => () {
@@ -794,6 +804,7 @@ builder! {
     }
 }
 
+#[cfg(feature = "gateway")]
 impl Run {
     /// Turns records into lines, instead of discord.py's format.
     pub fn log_formatter(

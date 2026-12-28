@@ -496,18 +496,19 @@ impl<const F: bool, const U: bool, const E: bool, const R: bool> Converter for c
     async fn convert(ctx: &Context, argument: &str) -> Result<Self> {
         let guild = ctx.guild.as_ref();
         let mentions = ctx.message.mentions();
-        let shown = |member: &Member| if U { member.display_name().to_owned() } else { member.name.clone() };
+        let shown =
+            |member: &Member| if U { member.display_name().to_owned() } else { member.name.to_string() };
         let user = |id: u64| {
             let mentioned = mentions.iter().find(|user| user.id == id);
             match guild {
                 Some(guild) => match mentioned {
-                    Some(user) => Some(user.as_member().map_or_else(|| user.name.clone(), shown)),
+                    Some(user) => Some(user.as_member().map_or_else(|| user.name.to_string(), shown)),
                     None => guild.get_member(id).as_ref().map(shown),
                 },
                 None => mentioned
                     .map(|user| user.to_user())
                     .or_else(|| ctx.bot.get_user(id))
-                    .map(|user| if U { user.display_name().to_owned() } else { user.name.clone() }),
+                    .map(|user| if U { user.display_name().to_owned() } else { user.name.to_string() }),
             }
         };
         let mut out = String::with_capacity(argument.len());

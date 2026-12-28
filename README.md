@@ -72,10 +72,13 @@ Commands need no registration: the attribute does it, like a decorator.
 
 | Feature | Default | What it adds |
 |---|---|---|
+| `gateway` | yes, through `zlib` | Running a bot. Without it only webhooks and REST requests are left, with fewer dependencies. |
 | `zlib` | yes | Gateway compression with zlib |
 | `zstd` | no | Gateway compression with zstd. Needs a C compiler. |
 | `voice` | no | Voice connections, players and end-to-end encryption. Needs CMake and a C compiler; FFmpeg at run time for most sources. |
 | `blocking` | no | `SyncWebhook`, for programs without async code |
+
+For a program that only sends webhooks, use `default-features = false`.
 
 Rust 1.88 or newer. Linux, macOS and Windows.
 

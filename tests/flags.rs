@@ -97,7 +97,7 @@ struct Search {
 #[derive(Debug, commands::FlagConverter)]
 #[flags(prefix = "--", delimiter = " ", case_insensitive)]
 struct Shape {
-    #[flag(default = |ctx| ctx.author.name.clone())]
+    #[flag(default = |ctx| ctx.author.name.to_string())]
     owner: String,
     #[flag(default = (1, 2))]
     size: (i64, i64),

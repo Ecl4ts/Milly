@@ -24,11 +24,13 @@ name = "discord"
 
 [features]
 default = ["zlib"]
+# Running a bot. Without it, only webhooks and requests after `Client::login` are left.
+gateway = ["dep:tokio-tungstenite"]
 # Gateway transport compression.
-zlib = ["dep:flate2"]
-zstd = ["dep:zstd"]
+zlib = ["gateway", "dep:flate2"]
+zstd = ["gateway", "dep:zstd"]
 # Voice connections, playback and DAVE end-to-end encryption.
-voice = ["dep:davey", "dep:opus", "dep:aes-gcm", "dep:chacha20poly1305", "tokio/process"]
+voice = ["gateway", "dep:davey", "dep:opus", "dep:aes-gcm", "dep:chacha20poly1305", "tokio/process"]
 # `webhook::SyncWebhook`.
 blocking = []
 
@@ -36,6 +38,7 @@ blocking = []
 discordpy-rs-macros = { path = "macros", version = "=0.1.0" }
 base64 = "0.23"
 bytes = "1.12"
+compact_str = { version = "0.10.0", default-features = false, features = ["std", "serde"] }
 chrono = { version = "0.4.46", default-features = false, features = ["clock", "serde", "std"] }
 fastrand = "2.5"
 futures-core = "0.3.34"
@@ -48,7 +51,7 @@ rustls-platform-verifier = "0.7.1"
 serde = { version = "1.0.230", features = ["derive", "rc"] }
 serde_json = { version = "1.0.157", features = ["raw_value"] }
 tokio = { version = "1.55", features = ["fs", "io-util", "macros", "net", "rt", "signal", "sync", "time"] }
-tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "handshake", "__rustls-tls"] }
+tokio-tungstenite = { version = "0.30", optional = true, default-features = false, features = ["connect", "handshake", "__rustls-tls"] }
 
 aes-gcm = { version = "0.11.1", optional = true }
 chacha20poly1305 = { version = "0.11", optional = true }

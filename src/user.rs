@@ -3,6 +3,7 @@
 use std::fmt;
 use std::sync::Arc;
 
+use compact_str::CompactString;
 use serde::{Deserialize, Deserializer};
 use serde_json::value::RawValue;
 
@@ -47,41 +48,89 @@ impl<'de> Deserialize<'de> for Discriminator {
 /// What is stored about a user. Reach it through [`User`], [`Member`](crate::Member) or
 /// [`ClientUser`], which dereference to it.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(from = "UserPayload")]
 #[non_exhaustive]
 pub struct UserData {
     /// The user's unique ID.
-    #[serde(deserialize_with = "internal::id")]
     pub id: u64,
-    /// The username.
-    #[serde(rename = "username", default)]
-    pub name: String,
+    /// The username. A [`CompactString`] is used like a `String`, but short text needs no allocation.
+    pub name: CompactString,
     /// The display name chosen for the whole account.
-    #[serde(default)]
-    pub global_name: Option<String>,
+    pub global_name: Option<CompactString>,
     /// The legacy discriminator.
-    #[serde(default)]
     pub discriminator: Discriminator,
     /// Whether the user is a bot.
-    #[serde(default, deserialize_with = "internal::nullable")]
     pub bot: bool,
     /// Whether the user represents Discord officially.
-    #[serde(default, deserialize_with = "internal::nullable")]
     pub system: bool,
-    #[serde(default)]
     pub(crate) avatar: Option<AssetHash>,
-    #[serde(default)]
-    pub(crate) banner: Option<AssetHash>,
-    #[serde(default)]
-    pub(crate) accent_color: Option<u32>,
-    #[serde(default, deserialize_with = "internal::bits")]
     pub(crate) public_flags: u64,
-    // Few accounts have these, so they are boxed to keep the others small.
+    /// `None` if all of it is empty, as for most users in the cache.
+    profile: Option<Box<Profile>>,
+}
+
+/// What few cached users have. It is boxed to keep the others small.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Profile {
+    banner: Option<AssetHash>,
+    accent_color: Option<u32>,
+    decoration: Option<AvatarDecorationData>,
+    primary_guild: Option<PrimaryGuildData>,
+    collectibles: Box<[CollectibleData]>,
+}
+
+/// A user as Discord sends it.
+#[derive(Deserialize)]
+struct UserPayload {
+    #[serde(deserialize_with = "internal::id")]
+    id: u64,
     #[serde(default)]
-    pub(crate) avatar_decoration_data: Option<Box<AvatarDecorationData>>,
+    username: CompactString,
     #[serde(default)]
-    pub(crate) primary_guild: Option<Box<PrimaryGuildData>>,
+    global_name: Option<CompactString>,
+    #[serde(default)]
+    discriminator: Discriminator,
+    #[serde(default, deserialize_with = "internal::nullable")]
+    bot: bool,
+    #[serde(default, deserialize_with = "internal::nullable")]
+    system: bool,
+    #[serde(default)]
+    avatar: Option<AssetHash>,
+    #[serde(default, deserialize_with = "internal::bits")]
+    public_flags: u64,
+    #[serde(default)]
+    banner: Option<AssetHash>,
+    #[serde(default)]
+    accent_color: Option<u32>,
+    #[serde(default)]
+    avatar_decoration_data: Option<AvatarDecorationData>,
+    #[serde(default)]
+    primary_guild: Option<PrimaryGuildData>,
     #[serde(default, deserialize_with = "crate::collectible::collectibles")]
-    pub(crate) collectibles: Box<[CollectibleData]>,
+    collectibles: Box<[CollectibleData]>,
+}
+
+impl From<UserPayload> for UserData {
+    fn from(user: UserPayload) -> Self {
+        let profile = Profile {
+            banner: user.banner,
+            accent_color: user.accent_color,
+            decoration: user.avatar_decoration_data,
+            primary_guild: user.primary_guild,
+            collectibles: user.collectibles,
+        };
+        Self {
+            id: user.id,
+            name: user.username,
+            global_name: user.global_name,
+            discriminator: user.discriminator,
+            bot: user.bot,
+            system: user.system,
+            avatar: user.avatar,
+            public_flags: user.public_flags,
+            profile: (profile != Profile::default()).then(|| Box::new(profile)),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -110,7 +159,7 @@ impl UserData {
     /// The accent colour of the profile. Only known for users from
     /// [`Client::fetch_user`](crate::Client::fetch_user).
     pub fn accent_colour(&self) -> Option<Colour> {
-        self.accent_color.map(Colour::new)
+        self.profile.as_ref()?.accent_color.map(Colour::new)
     }
 
     /// Same as [`accent_colour`](Self::accent_colour).
@@ -261,7 +310,7 @@ macro_rules! account_methods {
                 &self.state.http
             }
             pub(crate) fn decoration(&self) -> Option<&AvatarDecorationData> {
-                self.avatar_decoration_data.as_deref()
+                self.decoration_data()
             }
         }
     };
@@ -272,13 +321,16 @@ impl UserData {
         self.avatar.as_ref()
     }
     pub(crate) fn banner_hash(&self) -> Option<&AssetHash> {
-        self.banner.as_ref()
+        self.profile.as_ref()?.banner.as_ref()
     }
     pub(crate) fn primary_guild_data(&self) -> Option<&PrimaryGuildData> {
-        self.primary_guild.as_deref()
+        self.profile.as_ref()?.primary_guild.as_ref()
+    }
+    pub(crate) fn decoration_data(&self) -> Option<&AvatarDecorationData> {
+        self.profile.as_ref()?.decoration.as_ref()
     }
     pub(crate) fn collectibles_data(&self) -> &[CollectibleData] {
-        &self.collectibles
+        self.profile.as_ref().map_or(&[], |profile| &profile.collectibles)
     }
     pub(crate) fn default_avatar_index(&self) -> u64 {
         match self.discriminator.0 {
@@ -430,5 +482,18 @@ mod tests {
     fn discriminators_look_like_discord_py_strings() {
         assert_eq!(Discriminator(7).to_string(), "0007");
         assert!(Discriminator(0) == "0" && Discriminator(1234) != "0");
+    }
+
+    /// Bots cache these by the hundred thousand. See `bench/README.md` before making them larger.
+    #[test]
+    fn users_and_members_stay_small() {
+        assert!(size_of::<UserData>() <= 104);
+        assert!(size_of::<crate::member::MemberData>() <= 104);
+        let plain: UserData =
+            serde_json::from_str(r#"{"id": "1", "username": "a", "collectibles": null}"#).unwrap();
+        assert!(plain.profile.is_none());
+        let rich: UserData =
+            serde_json::from_str(r#"{"id": "1", "username": "a", "accent_color": 5}"#).unwrap();
+        assert_eq!(rich.accent_colour(), Some(Colour::new(5)));
     }
 }

@@ -3,6 +3,7 @@
 use std::fmt;
 use std::sync::Arc;
 
+use compact_str::CompactString;
 use serde::Deserialize;
 
 use crate::abc::Snowflake;
@@ -30,7 +31,7 @@ use crate::{
 pub struct MemberData {
     pub(crate) user: Arc<UserData>,
     /// The nickname in this guild.
-    pub nick: Option<String>,
+    pub nick: Option<CompactString>,
     /// When the member joined. Can be missing for lurkers.
     pub joined_at: Option<DateTime>,
     /// When the member started boosting the guild.
@@ -40,12 +41,10 @@ pub struct MemberData {
     /// Whether the member still has to pass membership screening.
     pub pending: bool,
     pub(crate) roles: Box<[u64]>,
-    pub(crate) flags: u32,
-    pub(crate) avatar: Option<AssetHash>,
-    pub(crate) banner: Option<AssetHash>,
-    pub(crate) decoration: Option<Box<AvatarDecorationData>>,
-    /// Only present on members that come from an interaction.
-    pub(crate) permissions: Option<u64>,
+    /// The known flags all fit in 16 bits.
+    pub(crate) flags: u16,
+    /// `None` if all of it is empty, as for most members.
+    extras: Option<Box<MemberExtras>>,
     /// `None` while the member is offline, or if the `presences` intent is off.
     pub(crate) presence: Option<Arc<Presence>>,
 }
@@ -57,13 +56,23 @@ impl std::ops::Deref for MemberData {
     }
 }
 
+/// What few members have. It is boxed to keep the others small.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct MemberExtras {
+    avatar: Option<AssetHash>,
+    banner: Option<AssetHash>,
+    decoration: Option<AvatarDecorationData>,
+    /// Only present on members that come from an interaction.
+    permissions: Option<u64>,
+}
+
 /// A member as Discord sends it. `user` is missing in messages, where it is the author.
 #[derive(Clone, Debug, Default, Deserialize)]
 pub(crate) struct MemberPayload {
     #[serde(default)]
     pub(crate) user: Option<UserData>,
     #[serde(default)]
-    nick: Option<String>,
+    nick: Option<CompactString>,
     #[serde(default)]
     joined_at: Option<DateTime>,
     #[serde(default)]
@@ -81,13 +90,19 @@ pub(crate) struct MemberPayload {
     #[serde(default)]
     banner: Option<AssetHash>,
     #[serde(default)]
-    avatar_decoration_data: Option<Box<AvatarDecorationData>>,
+    avatar_decoration_data: Option<AvatarDecorationData>,
     #[serde(default, deserialize_with = "internal::opt_id")]
     pub(crate) permissions: Option<u64>,
 }
 
 impl MemberPayload {
     pub(crate) fn into_data(self, user: Arc<UserData>) -> MemberData {
+        let extras = MemberExtras {
+            avatar: self.avatar,
+            banner: self.banner,
+            decoration: self.avatar_decoration_data,
+            permissions: self.permissions,
+        };
         MemberData {
             user,
             nick: self.nick,
@@ -96,11 +111,8 @@ impl MemberPayload {
             timed_out_until: self.communication_disabled_until,
             pending: self.pending,
             roles: self.roles.into_boxed_slice(),
-            flags: self.flags as u32,
-            avatar: self.avatar,
-            banner: self.banner,
-            decoration: self.avatar_decoration_data,
-            permissions: self.permissions,
+            flags: self.flags as u16,
+            extras: (extras != MemberExtras::default()).then(|| Box::new(extras)),
             presence: None,
         }
     }
@@ -131,7 +143,7 @@ impl Member {
     }
 
     pub(crate) fn decoration(&self) -> Option<&AvatarDecorationData> {
-        self.data.decoration.as_deref()
+        self.data.extras.as_ref()?.decoration.as_ref()
     }
 
     /// The member's roles, lowest first. `@everyone` is always the first.
@@ -169,7 +181,7 @@ impl Member {
 
     /// The avatar that the member uses only in this guild.
     pub fn guild_avatar(&self) -> Option<Asset> {
-        let hash = self.data.avatar.as_ref()?;
+        let hash = self.data.extras.as_ref()?.avatar.as_ref()?;
         Some(Asset::from_guild_avatar(self.http(), self.guild.id, self.id, hash))
     }
 
@@ -180,7 +192,7 @@ impl Member {
 
     /// The banner that the member uses only in this guild.
     pub fn guild_banner(&self) -> Option<Asset> {
-        let hash = self.data.banner.as_ref()?;
+        let hash = self.data.extras.as_ref()?.banner.as_ref()?;
         Some(Asset::from_guild_banner(self.http(), self.guild.id, self.id, hash))
     }
 
@@ -206,7 +218,7 @@ impl Member {
     /// The permissions in the channel of an interaction, as Discord worked them out. `None` for members
     /// that do not come from an interaction.
     pub fn resolved_permissions(&self) -> Option<Permissions> {
-        self.data.permissions.map(Permissions::from_value)
+        self.data.extras.as_ref()?.permissions.map(Permissions::from_value)
     }
 
     /// The flags of the member.
