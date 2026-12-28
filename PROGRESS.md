@@ -26,8 +26,8 @@ For whoever continues this work. `CLAUDE.md` has the rules and the architecture.
   views, refresh on MESSAGE_UPDATE. Tests: `tests/{views,ui}.rs`; expected payloads come from discord.py itself.
 - **Phase 7, tasks and extensions:** loops of functions and cogs with their hooks. Tests: `tests/tasks.rs`.
 - **Phase 8, voice:** voice gateway v8, UDP, both encryption modes, DAVE, resuming and moving, players, FFmpeg and Opus.
-  Tests: `tests/voice.rs` (a fake voice server and a second DAVE member), `tests/ffmpeg.rs` (a fake FFmpeg). Not tried
-  against real Discord or a real FFmpeg yet.
+  Tests: `tests/voice.rs` (a fake voice server and a second DAVE member), `tests/ffmpeg.rs` (a fake FFmpeg). A real
+  voice channel accepted the connection and three seconds of audio (see below); no real FFmpeg yet.
 
 - **Phase 9, parity sweep:** nothing is `missing` in the manifest. `DIFFERENCES.md` lists every renamed or left out item.
 - **Phase 10, memory:** 55.2 MB against 168.8 MB of discord.py (33%) with 1,000 guilds and 100,000 members. See
@@ -37,8 +37,11 @@ For whoever continues this work. `CLAUDE.md` has the rules and the architecture.
 
 ## Next
 
-1. Create `.env` from `.env.example`, run the live tests and go through `MANUAL_TEST.md`.
+1. Go through `MANUAL_TEST.md`: clicking, typing commands, hearing the audio, losing the network.
+2. Run `live_voice` with a second bot (`DISCORD_TOKEN_2`), so that a real encryption group has two members.
 
 ## Known problems
 
-- There is no `.env`, so nothing has been tested against real Discord.
+- `tests/live.rs` passed against real Discord on 2026-12-28, both `live` and `live_voice`. The bot was alone in the
+  voice channel, so nobody has heard the audio and encryption between two members is only tested on the fake server.
+- Interactions (slash commands, buttons, forms) have not been used by a person on real Discord yet.
