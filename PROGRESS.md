@@ -37,10 +37,10 @@ For whoever continues this work. `CLAUDE.md` has the rules and the architecture.
 
 ## Next
 
-1. The two parts of `MANUAL_TEST.md` still open: `/forever` after a restart, and losing the network.
+1. The part of `MANUAL_TEST.md` still open: losing the network.
 2. Run `live_voice` with a second bot (`DISCORD_TOKEN_2`), so that a real encryption group has two members.
 
 ## Known problems
 
 - `tests/live.rs` passed against real Discord on 2026-12-28, both `live` and `live_voice`. The owner then went
-  through the commands, components and voice parts of `MANUAL_TEST.md` and reported that everything worked.
+  through the commands, components (also `/forever` after a restart) and voice parts of `MANUAL_TEST.md` and reported that everything worked.
