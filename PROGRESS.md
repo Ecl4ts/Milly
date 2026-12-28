@@ -37,11 +37,10 @@ For whoever continues this work. `CLAUDE.md` has the rules and the architecture.
 
 ## Next
 
-1. Go through `MANUAL_TEST.md`: clicking, typing commands, hearing the audio, losing the network.
+1. The two parts of `MANUAL_TEST.md` still open: `/forever` after a restart, and losing the network.
 2. Run `live_voice` with a second bot (`DISCORD_TOKEN_2`), so that a real encryption group has two members.
 
 ## Known problems
 
-- `tests/live.rs` passed against real Discord on 2026-12-28, both `live` and `live_voice`. The bot was alone in the
-  voice channel, so nobody has heard the audio and encryption between two members is only tested on the fake server.
-- Interactions (slash commands, buttons, forms) have not been used by a person on real Discord yet.
+- `tests/live.rs` passed against real Discord on 2026-12-28, both `live` and `live_voice`. The owner then went
+  through the commands, components and voice parts of `MANUAL_TEST.md` and reported that everything worked.
