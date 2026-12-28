@@ -131,6 +131,7 @@ Where the port had to choose, and why. Newest sections last.
   `Modal::new(state)`. `#[ui::view]` serves the first two, `#[ui::modal]` the last. Items that Python declares as class
   attributes are fields with `#[item(...)]` and `#[derive(ui::Items)]`. A struct without fields to show needs no derive.
 - **Items cannot be subclassed.** `Button::new().callback(|interaction| async move { .. })` replaces a button subclass,
+  `.callback_with_self(|button, interaction| ..)` also has the button (a captured button would be a reference cycle),
   and `parent = field` on a decorated method replaces methods inside an `ActionRow` or `Container` subclass.
 - `Modal` has no default title, so sending one without a title is discord.py's `ValueError`.
 - **Setters:** `button.label("x")` is the constructor argument, `get_label()` and `set_label("x")` are the property.
@@ -156,6 +157,9 @@ Where the port had to choose, and why. Newest sections last.
   `filter_commands` takes `sort` but no key. `paginator.add_line(line)?.empty(true)` is `add_line(line, empty=True)`.
 - A command named `help` clashes with the built-in one only when the bot starts, so
   `Bot::new(..).help_command(None)` still makes room for it.
+- `remove_cog` takes only the name: application commands of the cog are removed from every guild they were added to.
+  `remove_listener` takes the ID that `add_listener` returned.
+- `Object` has no `type`; use the model itself where the type matters.
 
 ## Application commands
 

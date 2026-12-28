@@ -97,7 +97,7 @@ async fn automod_rules() {
         (&dict["name"], &dict["trigger_metadata"]["keyword_filter"]),
         (&json!("Words"), &json!(["bad"]))
     );
-    assert_eq!(guild.fetch_automod_rules().await.unwrap(), [rule.clone()]);
+    assert_eq!(guild.fetch_automod_rules().await.unwrap(), std::slice::from_ref(&rule));
 
     let trigger = AutoModTrigger::new().mention_limit(3);
     let actions = [AutoModRuleAction::new().channel_id(world.channel())];
@@ -314,7 +314,7 @@ async fn scheduled_events() {
     assert_eq!((event.status, event.location.as_deref()), (EventStatus::Scheduled, Some("Park")));
     assert_eq!(event.start_time.to_rfc3339(), "2030-01-01T10:00:00+00:00");
     assert_eq!(event.end_time.unwrap().to_rfc3339(), "2030-01-01T12:00:00+00:00");
-    assert_eq!(guild.fetch_scheduled_events().await.unwrap(), [event.clone()]);
+    assert_eq!(guild.fetch_scheduled_events().await.unwrap(), std::slice::from_ref(&event));
     let users = event.users().await.unwrap();
     assert_eq!(users.iter().map(|u| u.name.as_str()).collect::<Vec<_>>(), ["one", "two"]);
 
@@ -432,7 +432,7 @@ async fn stickers() {
     assert_eq!(wave.url(), "https://cdn.discordapp.com/stickers/71.png");
     assert_eq!(wave.created_at(), snowflake_time(71));
     assert_eq!(guild.fetch_sticker(71).await.unwrap(), wave);
-    assert_eq!(guild.fetch_stickers().await.unwrap(), [wave.clone()]);
+    assert_eq!(guild.fetch_stickers().await.unwrap(), std::slice::from_ref(&wave));
     guild.create_sticker("Wave", "👋", File::from_bytes(PNG, "wave.png")).description("Hello").await.unwrap();
     let parts = mock.requests_to("POST", path)[0].parts();
     assert!(parts.iter().any(|part| part.name == "name" && &part.data[..] == b"Wave"));
@@ -490,7 +490,7 @@ async fn soundboard_sounds() {
     assert_eq!(honk.created_at(), snowflake_time(1106714396018884649));
     assert!(honk.created_at() < utcnow());
     assert_eq!(guild.fetch_soundboard_sound(honk.id()).await.unwrap(), honk);
-    assert_eq!(guild.fetch_soundboard_sounds().await.unwrap(), [honk.clone()]);
+    assert_eq!(guild.fetch_soundboard_sounds().await.unwrap(), std::slice::from_ref(&honk));
     guild.create_soundboard_sound("honk", b"OggSdata".to_vec()).volume(0.5).emoji("🦆").await.unwrap();
     let sent = mock.requests_to("POST", path)[0].json();
     assert_eq!(

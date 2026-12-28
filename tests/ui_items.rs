@@ -209,7 +209,7 @@ async fn views_edit_and_search_their_children() {
     modal.add_item(&label).unwrap();
     assert!(!modal.has_components_v2(), "labels do not count, as in discord.py");
     assert_eq!(modal.walk_children().len(), 2);
-    assert_eq!(modal.find_item(4), label.component());
+    assert_eq!(modal.find_item(4), Some(label.component()));
     modal.remove_item(&label);
     assert!(modal.find_item(3).is_none());
     modal.add_item(&label).unwrap();

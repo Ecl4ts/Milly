@@ -2,7 +2,10 @@
 
     python bench/run.py [--guilds 1000] [--members 100] [--messages 5000] [--settle 10] [--python PATH] [--json FILE]
 
---python is an interpreter with discord.py 2.7.1 installed; by default a virtual environment is made in bench/out.
+    python bench/run.py --soak 60 [--guilds 100]
+
+--soak runs only this library for that many minutes, with reconnects and members coming and going all the time, and
+fails if memory still grows in the second half. --python is an interpreter with discord.py 2.7.1 installed; by default a virtual environment is made in bench/out.
 See bench/README.md for what is measured.
 """
 import argparse
@@ -96,16 +99,45 @@ def measure(name: str, command: list[str], server: Path, sizes: list[int], settl
             process.wait()
 
 
+def soak(server: Path, client: Path, guilds: int, members: int, minutes: int) -> str | None:
+    """Runs the soak test and returns what went wrong."""
+    feeder = subprocess.Popen([server, str(guilds), str(members), '0', str(minutes)], stdout=subprocess.PIPE, text=True)
+    api, gateway = (feeder.stdout.readline().split()[1] for _ in range(2))
+    bot = subprocess.Popen([client, api, gateway, 'soak'])
+    samples, started = [], time.monotonic()
+    try:
+        # The server writes a line for each connection, so a sample is taken about every 40 seconds.
+        for line in feeder.stdout:
+            samples.append(memory(bot.pid)['now'])
+            print(f'{(time.monotonic() - started) / 60:5.1f} min {samples[-1]:7.1f} MB   {line.strip()}', flush=True)
+            if line.strip() == 'done':
+                break
+        else:
+            return 'the server stopped'
+        if bot.poll() is not None:
+            return 'the bot stopped'
+    finally:
+        bot.kill()
+        feeder.kill()
+    quarter = max(len(samples) // 4, 1)
+    third, last = (sorted(part)[len(part) // 2] for part in (samples[-2 * quarter:-quarter], samples[-quarter:]))
+    print(f'median of the third quarter {third:.1f} MB, of the last quarter {last:.1f} MB ({last / third - 1:+.1%})')
+    return 'memory still grows' if last > third * 1.05 else None
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--guilds', type=int, default=1000)
     parser.add_argument('--members', type=int, default=100, help='per guild')
     parser.add_argument('--messages', type=int, default=5000)
     parser.add_argument('--settle', type=float, default=10)
+    parser.add_argument('--soak', type=int, metavar='MINUTES')
     parser.add_argument('--python')
     parser.add_argument('--json')
     args = parser.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
+    if args.soak:
+        raise SystemExit(soak(*build(), args.guilds, args.members, args.soak))
     python = python_with_discord(args.python)
     server, client = build()
     sizes = [args.guilds, args.members, args.messages]

@@ -106,8 +106,8 @@ impl Label {
     }
 
     /// The input.
-    pub fn component(&self) -> Option<Item> {
-        self.item().accessory()
+    pub fn component(&self) -> Item {
+        self.item().accessory().expect("`new` is the only way to make a label, and it needs an input")
     }
 
     /// Replaces the input.

@@ -3,8 +3,14 @@
 //!
 //! `bench_server <guilds> <members per guild> <messages>` prints the addresses of the REST API and the gateway,
 //! then `sent` when the last event of a connection is out.
+//!
+//! With a fourth argument it does the soak test instead: for that many minutes, members come and go, messages
+//! are sent, edited and deleted, guilds are left and joined, and the connection breaks in every possible way.
 
-use discord_mock::{Mock, data};
+use std::collections::VecDeque;
+use std::time::{Duration, Instant};
+
+use discord_mock::{Gateway, Mock, Reply, data};
 use serde_json::{Value, json};
 
 /// A small deterministic generator, so that every run sends identical bytes.
@@ -110,14 +116,159 @@ fn message(n: u64, guilds: u64, members: u64, random: &mut Random) -> Value {
     message
 }
 
+/// What the soak test has sent so far, so that later events fit the earlier ones.
+struct Soak {
+    guilds: u64,
+    members: u64,
+    random: Random,
+    /// The members of each guild, oldest first.
+    rosters: Vec<VecDeque<u64>>,
+    messages: VecDeque<(u64, u64)>,
+    next_id: u64,
+}
+
+impl Soak {
+    /// READY and all guilds, as after a new IDENTIFY.
+    async fn start(&mut self, gateway: &mut Gateway) {
+        let ids: Vec<_> = (0..self.guilds).map(|index| json!({ "id": id(1, index).to_string() })).collect();
+        gateway.send_ready(&ids).await;
+        self.rosters.clear();
+        for index in 0..self.guilds {
+            self.rosters.push((1..self.members).map(|n| id(4, index * self.members + n)).collect());
+            gateway.event("GUILD_CREATE", guild(index, self.members, &mut self.random)).await;
+        }
+    }
+
+    /// One round of everything that makes a cache grow and shrink.
+    async fn churn(&mut self, gateway: &mut Gateway) {
+        self.next_id += 1;
+        let (n, random) = (self.next_id, &mut self.random);
+        let index = random.below(self.guilds);
+        let (guild_id, channel_id) = (id(1, index).to_string(), id(3, index * 30).to_string());
+        let roster = &mut self.rosters[index as usize];
+
+        let joined = id(7, n);
+        let mut member = data::member(joined, &random.name(), &[]);
+        member["guild_id"] = guild_id.clone().into();
+        gateway.event("GUILD_MEMBER_ADD", member.clone()).await;
+        member["nick"] = random.name().into();
+        gateway.event("GUILD_MEMBER_UPDATE", member.clone()).await;
+        let voice = |channel: Value| {
+            json!({
+                "guild_id": guild_id, "channel_id": channel, "user_id": joined.to_string(), "session_id": "s",
+                "deaf": false, "mute": false, "self_deaf": false, "self_mute": false, "self_video": false,
+                "suppress": false, "request_to_speak_timestamp": null, "member": member,
+            })
+        };
+        gateway.event("VOICE_STATE_UPDATE", voice(id(3, index * 30 + 4).to_string().into())).await;
+        gateway.event("VOICE_STATE_UPDATE", voice(Value::Null)).await;
+        roster.push_back(joined);
+        let left = roster.pop_front().expect("a guild has members");
+        let user = data::user(left, "gone");
+        gateway.event("GUILD_MEMBER_REMOVE", json!({ "guild_id": guild_id, "user": user })).await;
+
+        let author = roster[random.below(roster.len() as u64) as usize];
+        let mut message = data::message(id(6, n), &(0..12).map(|_| random.name() + " ").collect::<String>());
+        message["guild_id"] = guild_id.clone().into();
+        message["channel_id"] = channel_id.clone().into();
+        message["author"] = data::user(author, &random.name());
+        gateway.event("MESSAGE_CREATE", message.clone()).await;
+        message["content"] = random.name().into();
+        gateway.event("MESSAGE_UPDATE", message).await;
+        let reaction = json!({
+            "guild_id": guild_id, "channel_id": channel_id, "message_id": id(6, n).to_string(),
+            "user_id": author.to_string(), "emoji": { "id": null, "name": "👍" }, "burst": false, "type": 0,
+        });
+        gateway.event("MESSAGE_REACTION_ADD", reaction).await;
+        self.messages.push_back((n, index));
+        if self.messages.len() > 500 {
+            let (old, index) = self.messages.pop_front().expect("there are 500");
+            let (guild, channel) = (id(1, index).to_string(), id(3, index * 30).to_string());
+            let deleted = json!({ "id": id(6, old).to_string(), "guild_id": guild, "channel_id": channel });
+            gateway.event("MESSAGE_DELETE", deleted).await;
+        }
+
+        if n % 20 == 0 {
+            let mut channel = data::channel(id(8, n), &self.random.name(), 0);
+            channel["guild_id"] = guild_id.clone().into();
+            gateway.event("CHANNEL_CREATE", channel.clone()).await;
+            gateway.event("CHANNEL_DELETE", channel).await;
+        }
+        if n % 100 == 0 {
+            gateway.event("GUILD_DELETE", json!({ "id": guild_id })).await;
+            self.rosters[index as usize] =
+                (1..self.members).map(|n| id(4, index * self.members + n)).collect();
+            gateway.event("GUILD_CREATE", guild(index, self.members, &mut self.random)).await;
+        }
+    }
+}
+
+async fn soak(mock: &Mock, guilds: u64, members: u64, minutes: u64) {
+    let mut sent = 0;
+    mock.on("POST", "/channels/{id}/messages", move |request| {
+        sent += 1;
+        let channel = request.path.split('/').nth(2).unwrap_or_default();
+        Reply::json(data::sent_message(id(9, sent), channel, &request.json()))
+    });
+    let end = Instant::now() + Duration::from_secs(minutes * 60);
+    let mut soak = Soak {
+        guilds,
+        members,
+        random: Random(0x9E37_79B9_7F4A_7C15),
+        rosters: Vec::new(),
+        messages: VecDeque::new(),
+        next_id: 0,
+    };
+    for connection in 0.. {
+        let mut gateway = mock.gateway().await;
+        gateway.hello(5_000).await;
+        let resumed = match gateway.next().await {
+            Some(hello) if hello["op"] == 6 => true,
+            Some(_) => false,
+            None => continue,
+        };
+        match resumed {
+            true => gateway.event("RESUMED", json!({})).await,
+            false => soak.start(&mut gateway).await,
+        }
+        println!("connection {connection} {}", if resumed { "resumed" } else { "identified" });
+        let until = Instant::now() + Duration::from_secs(40);
+        while Instant::now() < until {
+            soak.churn(&mut gateway).await;
+            // Also answers the heartbeats.
+            let _ = tokio::time::timeout(Duration::from_millis(50), gateway.next()).await;
+        }
+        if Instant::now() > end {
+            println!("done");
+            while gateway.next().await.is_some() {}
+            return;
+        }
+        match connection % 4 {
+            0 => gateway.abort(),
+            1 => {
+                gateway.send(json!({ "op": 7 })).await;
+                gateway.wait_closed().await;
+            }
+            2 => {
+                gateway.send(json!({ "op": 9, "d": false })).await;
+                gateway.wait_closed().await;
+            }
+            _ => gateway.close(4000).await,
+        }
+    }
+}
+
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     let mut args = std::env::args().skip(1).map(|arg| arg.parse::<u64>().expect("a number"));
     let mut next = |default| args.next().unwrap_or(default);
-    let (guilds, members, messages) = (next(1000), next(100), next(5000));
+    let (guilds, members, messages, minutes) = (next(1000), next(100), next(5000), next(0));
     let mock = Mock::start().await;
     println!("api {}", mock.api_base());
     println!("gateway {}", mock.gateway_url());
+    if minutes > 0 {
+        return soak(&mock, guilds, members, minutes).await;
+    }
     loop {
         let mut gateway = mock.gateway().await;
         gateway.hello(45_000).await;

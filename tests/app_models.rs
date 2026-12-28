@@ -628,6 +628,7 @@ async fn translators_know_what_they_translate() {
         #[choices([Choice::new("Soup", 1)])]
         meal: i64,
     ) {
+        let _ = meal;
     }
     #[app_commands::context_menu(name = "Feed")]
     async fn feed(_: Interaction, _user: User) {}

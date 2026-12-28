@@ -345,7 +345,9 @@ async fn every_hook_of_a_help_command_can_be_replaced() {
     assert_eq!(world.ask("!help tree <@200000000000000000>").await, "TREE HAS NO @DELETED-USER");
     assert_eq!(world.ask("!help nope").await, "WHAT IS NOPE?");
     log.lock().unwrap().clear();
-    assert_eq!(world.ask("!help feed").await, "sorry");
+    // Waits for the error too, so that the next waiter cannot catch it.
+    world.event::<events::CommandError>("MESSAGE_CREATE", data::message(1, "!help feed")).await;
+    assert_eq!(world.answer().await, "sorry");
     assert!(log.lock().unwrap().last().unwrap().ends_with("cannot explain feed"));
 
     let help = world.bot.get_help_command().unwrap();
@@ -418,7 +420,7 @@ async fn the_parts_of_the_built_in_help_commands_can_be_reused() {
             let tree = self.context().bot.get_command("tree").unwrap();
             let note = MinimalHelpCommand::get_opening_note(self);
             self.0.paginator.add_line(note.lines().next().unwrap())?;
-            MinimalHelpCommand::add_bot_commands_formatting(self, &[tree.clone()], "Plants")?;
+            MinimalHelpCommand::add_bot_commands_formatting(self, std::slice::from_ref(&tree), "Plants")?;
             MinimalHelpCommand::add_subcommand_formatting(self, &tree)?;
             MinimalHelpCommand::add_aliases_formatting(self, &["bush".into()])?;
             let note = self.get_ending_note();

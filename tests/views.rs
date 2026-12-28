@@ -211,6 +211,19 @@ async fn views_can_be_built_by_hand() {
     assert_eq!(world.response(1).await["data"]["content"], "Hi alice");
     view.remove_item(&hello);
     assert!(hello.view().is_none() && view.children().len() == 1);
+
+    let count =
+        Button::new().label("0").callback_with_self(|button: Button, interaction: Interaction| async move {
+            button.set_label("1");
+            interaction.response.edit_message().view(button.view().unwrap()).await?;
+            Ok(())
+        });
+    view.add_item(count).unwrap();
+    world.channel().send("x").view(&view).await.unwrap();
+    world.mock.expect("POST", "/channels/{id}/messages").await;
+    world.press(2, "0").await;
+    let edited = world.response(2).await;
+    assert_eq!(edited["data"]["components"][0]["components"][0]["label"], "1", "{edited}");
 }
 
 #[tokio::test]

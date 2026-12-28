@@ -307,9 +307,9 @@ impl Feedback {
         if self.name.value() == "fail" {
             return Err(discord::Error::msg("no such name"));
         }
-        let more = self.more.component().unwrap();
+        let more = self.more.component();
         let more = TextInput::from_item(&more).unwrap().value();
-        let size = RadioGroup::from_item(&self.size.component().unwrap()).unwrap().value();
+        let size = RadioGroup::from_item(&self.size.component()).unwrap().value();
         interaction.response.send_message(format!("{} / {more} / {size:?}", self.name)).await?;
     }
     async fn on_error(&self, interaction: Interaction, error: discord::Error) {

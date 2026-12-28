@@ -73,7 +73,7 @@ async fn application_info() {
     assert!(team.icon().unwrap().url().contains("/team-icons/90/ti."));
     assert_eq!(team.owner().unwrap().name, "alice");
     let bob: &TeamMember = &team.members[1];
-    assert_eq!((bob.id, bob.team_id, bob.role.clone()), (2001, 90, TeamMemberRole::ReadOnly));
+    assert_eq!((bob.id, bob.team_id, bob.role), (2001, 90, TeamMemberRole::ReadOnly));
     assert_eq!(bob.membership_state, TeamMembershipState::Invited);
 
     mock.on("PATCH", "/applications/@me", |_| Reply::json(app()));

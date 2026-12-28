@@ -593,6 +593,29 @@ macro_rules! item_callback {
                 *self.0.common.callback.write() = Some(::std::sync::Arc::new(move |i| Box::pin(callback(i))));
                 self
             }
+
+            /// Like [`Self::callback`], but also gives the item to the closure, as `self` in a subclass of
+            /// discord.py's item. `item.view()` is the view it is in. A closure that captures the item or its
+            /// view instead would keep both in memory for good.
+            #[must_use]
+            pub fn callback_with_self<Fut>(
+                self,
+                callback: impl Fn(Self, $crate::Interaction) -> Fut + Send + Sync + 'static,
+            ) -> Self
+            where
+                Fut: Future<Output = $crate::Result<()>> + Send + 'static,
+            {
+                let item = ::std::sync::Arc::downgrade(&self.0);
+                self.callback(move |interaction| {
+                    let running = item.upgrade().map(|item| callback(Self(item), interaction));
+                    async move {
+                        match running {
+                            Some(running) => running.await,
+                            None => Ok(()),
+                        }
+                    }
+                })
+            }
         }
     };
 }
