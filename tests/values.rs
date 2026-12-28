@@ -301,6 +301,7 @@ fn webhook_type() {
 
 #[test]
 fn expire_behaviour() {
+    let _: discord::ExpireBehavior = discord::ExpireBehaviour::Kick;
     members! { ExpireBehaviour;
         RemoveRole = 0 "remove_role",
         Kick = 1 "kick",

@@ -356,3 +356,33 @@ async fn dynamic_items_can_be_removed() {
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert_eq!(world.mock.requests_to("POST", "/interactions/{id}/{token}/callback").len(), 1);
 }
+
+#[tokio::test]
+async fn socket_events_are_opt_in() {
+    let bot = commands::Bot::new("!", Intents::all()).enable_debug_events(true);
+    let mut world = connect(Mock::start().await, bot, vec![data::guild()]).await;
+    let soon = Duration::from_secs(5);
+    let kind = world.bot.wait_for::<events::SocketEventType>().check(|kind| kind == "SOMETHING_NEW");
+    let raw = world.bot.wait_for::<events::SocketRawReceive>().check(|raw| raw.contains("SOMETHING_NEW"));
+    let (kind, raw) = (kind.timeout(soon).into_future(), raw.timeout(soon).into_future());
+    world.gateway.event("SOMETHING_NEW", json!({ "a": 1 })).await;
+    assert_eq!(kind.await.unwrap(), "SOMETHING_NEW");
+    let raw: serde_json::Value = serde_json::from_str(&raw.await.unwrap()).unwrap();
+    assert_eq!(raw["d"], json!({ "a": 1 }));
+
+    let sent = world.bot.wait_for::<events::SocketRawSend>().timeout(soon).into_future();
+    world.bot.change_presence().status(Status::Idle).await.unwrap();
+    let sent: serde_json::Value = serde_json::from_str(&sent.await.unwrap()).unwrap();
+    assert_eq!((&sent["op"], &sent["d"]["status"]), (&json!(3), &json!("idle")));
+}
+
+#[test]
+fn errors_have_the_names_of_discord_py() {
+    use discord::Error;
+    let error = Error::GatewayNotFound;
+    assert_eq!(error.to_string(), "The gateway to connect to discord was not found.");
+    assert!(!error.is_client_exception());
+    assert!(Error::ClientException("x".into()).is_client_exception());
+    assert!(Error::InvalidData("x".into()).is_client_exception());
+    assert!(discord::VERSION.split('.').count() >= 3);
+}

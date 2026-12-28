@@ -448,6 +448,8 @@ mod tests {
         let embed = Embed::from_dict(&data).unwrap();
         assert_eq!((embed.title.as_deref(), embed.colour), (Some("Test"), Some(Colour::from_rgb(0, 255, 0))));
         assert_eq!((embed.provider.name.as_deref(), embed.video.width), (Some("p"), Some(4)));
+        assert_eq!(embed.timestamp.unwrap().timestamp(), 1_720_010_096);
+        assert_eq!(Embed::new().color(crate::Color::from_rgb(0, 255, 0)).colour, embed.colour);
         assert_eq!(embed.type_, EmbedType::Rich);
         assert!(embed.flags().content_inventory_entry);
         let mut sent = data;

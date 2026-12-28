@@ -548,13 +548,21 @@ async fn editing_moving_and_cloning_channels() {
     assert_eq!(sent[1], json!({ "topic": "New", "rate_limit_per_user": 5 }));
     assert_eq!(sent[2]["available_tags"][0]["name"], "Bug");
 
-    world.mock.on("POST", "/channels/{id}/tags", |_| {
-        let tag = |id: &str, name| json!({ "id": id, "name": name, "moderated": false });
-        Reply::json(
-            json!({ "id": "4020", "type": 15, "name": "help", "position": 0, "permission_overwrites": [],
-                            "available_tags": [tag("1", "Open"), tag("3", "New")] }),
-        )
+    world.mock.on("PATCH", CHANNEL, |request| {
+        let mut forum = data::channel(FORUM, "help", 15);
+        forum["available_tags"] = request.json()["available_tags"].clone();
+        forum["available_tags"][2]["id"] = json!("3");
+        Reply::json(forum)
     });
+    let tag: ForumTag = forum.create_tag("New").emoji("🎉").moderated(true).reason("why").await.unwrap();
+    assert_eq!((tag.id, tag.name.as_str(), tag.moderated), (3, "New", true));
+    let request = world.mock.requests_to("PATCH", CHANNEL).pop().unwrap();
+    assert_eq!(request.header("x-audit-log-reason"), Some("why"));
+    let tags = &request.json()["available_tags"];
+    assert_eq!(
+        (&tags[0]["id"], &tags[2]["name"], &tags[2]["emoji_name"]),
+        (&json!("1"), &json!("New"), &json!("🎉"))
+    );
     world.mock.on("PATCH", "/guilds/{id}/channels", |_| Reply::empty());
     category.move_().end(true).await.unwrap();
     assert!(!world.mock.requests_to("PATCH", "/guilds/{id}/channels").is_empty());
@@ -759,4 +767,82 @@ async fn voice_channel_effects() {
         (sent[0].path.as_str(), sent[0].json()["sound_id"].clone()),
         ("/channels/4001/send-soundboard-sound", json!("1"))
     );
+}
+
+#[tokio::test]
+async fn overwrites_of_a_channel() {
+    use discord::abc::GuildChannel as _;
+    use discord::{GuildChannel, OverwriteTarget, PermissionOverwrite};
+    let mut payload = guild();
+    let everyone = json!({ "id": data::GUILD_ID.to_string(), "type": 0, "allow": "0", "deny": "1024" });
+    payload["channels"][0]["permission_overwrites"] = json!([everyone]);
+    payload["channels"][1]["permission_overwrites"] = json!([everyone]);
+    payload["channels"][2]["permission_overwrites"] = json!([
+        { "id": data::ROLE_ID.to_string(), "type": 0, "allow": "2048", "deny": "0" },
+        { "id": data::USER_ID.to_string(), "type": 1, "allow": "64", "deny": "1024" },
+    ]);
+    let world = common::world(vec![payload]).await;
+    let channel: GuildChannel = world.guild().get_channel(data::CHANNEL_ID).unwrap();
+    let voice: VoiceChannel = world.guild().voice_channels().remove(0);
+    assert!(voice.permissions_synced() && !channel.permissions_synced());
+    let roles: Vec<Role> = channel.changed_roles();
+    assert_eq!(roles.iter().map(|role| role.id).collect::<Vec<_>>(), [data::ROLE_ID]);
+
+    let alice = world.member();
+    let overwrite: PermissionOverwrite = channel.overwrites_for(&alice);
+    assert_eq!(
+        (overwrite.add_reactions, overwrite.read_messages, overwrite.speak),
+        (Some(true), Some(false), None)
+    );
+    let targets: Vec<(OverwriteTarget, PermissionOverwrite)> = channel.overwrites();
+    assert_eq!(
+        targets.iter().map(|(target, _)| target.id()).collect::<Vec<_>>(),
+        [data::ROLE_ID, data::USER_ID]
+    );
+
+    const PERMISSIONS: &str = "/channels/{id}/permissions/{target}";
+    world.mock.on("PUT", PERMISSIONS, |_| Reply::empty());
+    world.mock.on("DELETE", PERMISSIONS, |_| Reply::empty());
+    channel.set_permissions(&alice).read_messages(true).send_messages(false).reason("why").await.unwrap();
+    let request = world.mock.requests_to("PUT", PERMISSIONS).pop().unwrap();
+    assert!(request.path.ends_with("/2000"), "{}", request.path);
+    assert_eq!(request.json(), json!({ "id": "2000", "type": 1, "allow": "1024", "deny": "2048" }));
+    channel.set_permissions(&alice).overwrite(None).await.unwrap();
+    assert_eq!(world.mock.requests_to("DELETE", PERMISSIONS).len(), 1);
+
+    let invite = |code: &str| json!({ "code": code, "type": 0, "guild": null, "channel": null, "uses": 1 });
+    world.mock.on("POST", "/channels/{id}/invites", move |_| Reply::json(invite("abc")));
+    world.mock.on("GET", "/channels/{id}/invites", move |_| Reply::json(json!([invite("a"), invite("b")])));
+    assert_eq!(channel.create_invite().max_uses(5).await.unwrap().code, "abc");
+    assert_eq!(world.mock.requests_to("POST", "/channels/{id}/invites")[0].json()["max_uses"], 5);
+    assert_eq!(channel.invites().await.unwrap().len(), 2);
+}
+
+/// The traits of `discord::abc` work as bounds of a function that takes many types.
+#[tokio::test]
+async fn traits_as_bounds() {
+    use discord::abc::{Messageable, PrivateChannel, Snowflake};
+    async fn greet<T: Messageable>(to: &T) {
+        to.send("hi").await.unwrap();
+    }
+    fn age(of: impl Snowflake) -> discord::utils::DateTime {
+        of.created_at()
+    }
+    fn me(channel: &impl PrivateChannel) -> u64 {
+        channel.me().id
+    }
+    let world = common::world(vec![guild()]).await;
+    world.mock.on("GET", CHANNEL, |_| {
+        Reply::json(json!({ "id": "600", "type": 1, "recipients": [data::user(data::USER_ID, "alice")] }))
+    });
+    let Channel::DM(dm) = world.bot.fetch_channel(600).await.unwrap() else { panic!("not a DM") };
+    greet(&world.channel()).await;
+    greet(&dm).await;
+    let sent = world.mock.requests_to("POST", "/channels/{id}/messages");
+    assert_eq!(
+        sent.iter().map(|r| r.path.clone()).collect::<Vec<_>>(),
+        ["/channels/4000/messages", "/channels/600/messages"]
+    );
+    assert_eq!(age(&dm), age(600));
+    assert_eq!(me(&dm), data::BOT_ID);
 }

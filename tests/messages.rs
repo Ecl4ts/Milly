@@ -613,6 +613,7 @@ async fn polls_of_messages() {
     assert_eq!((answer.vote_count(), answer.self_voted, answer.poll().question()), (2, true, "Tea?"));
     assert_eq!(answer.emoji().unwrap().name, "🍵");
     assert!(poll.get_answer(3).is_none());
+    assert_eq!(poll.victor_answer().map(|answer| answer.id), poll.victor_answer_id());
 
     world.mock.on("GET", "/channels/{c}/polls/{m}/answers/{a}", |_| {
         Reply::json(json!({ "users": [data::user(2000, "alice"), data::user(6000, "bob")] }))

@@ -308,7 +308,8 @@ async fn shop_and_soundboard_fetches() {
         user["primary_guild"] =
             json!({ "identity_guild_id": "1", "identity_enabled": true, "tag": "ABC", "badge": "b" });
         user["collectibles"] =
-            json!({ "nameplate": { "sku_id": "9", "asset": "n/x/", "label": "Fern", "palette": "forest" } });
+            json!({ "nameplate": { "sku_id": "9", "asset": "n/x/", "label": "Fern", "palette": "forest",
+                "expires_at": "2024-01-02T03:04:05+00:00" } });
         Reply::json(user)
     });
     world.mock.on("GET", "/sticker-packs", |_| {
@@ -325,11 +326,13 @@ async fn shop_and_soundboard_fetches() {
     let guild: PrimaryGuild = user.primary_guild();
     assert_eq!((guild.id, guild.tag.as_deref(), guild.identity_enabled), (Some(1), Some("ABC"), Some(true)));
     assert_eq!(guild.badge().unwrap().url(), cdn("guild-tag-badges/1/b.png?size=64"));
+    assert_eq!(guild.created_at(), Some(discord::utils::snowflake_time(1)));
     let nameplate: Collectible = user.collectibles().remove(0);
     assert_eq!(
         (nameplate.type_, nameplate.sku_id, &*nameplate.label),
         (CollectibleType::Nameplate, 9, "Fern")
     );
+    assert_eq!(nameplate.expires_at.unwrap().timestamp(), 1_704_164_645);
     assert_eq!(nameplate.palette, Some(NameplatePalette::Forest));
     assert_eq!(nameplate.static_().url(), cdn("assets/collectibles/n/x/static.png"));
     assert_eq!(nameplate.animated().url(), cdn("assets/collectibles/n/x/asset.webm"));

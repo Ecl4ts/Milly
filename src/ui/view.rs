@@ -494,6 +494,9 @@ pub trait ViewState: Sized + Send + Sync + 'static {
     }
 
     /// Called when a check or callback fails. Logs the error by default.
+    ///
+    /// In a `#[ui::modal]` block, `on_error` takes only the interaction and the error, because no single
+    /// item failed.
     fn on_error(
         &self,
         interaction: Interaction,

@@ -139,12 +139,16 @@ async fn connect_play_and_disconnect() {
     let mut world = world().await;
     let server = VoiceServer::start().await;
     let channel = voice_channel(&world, data::VOICE_ID);
-    let connecting =
-        tokio::spawn(channel.connect().self_deaf(true).timeout(Duration::from_secs(10)).into_future());
+    fn join(channel: &impl discord::abc::Connectable) -> discord::ConnectVoice {
+        channel.connect().self_deaf(true).timeout(Duration::from_secs(10))
+    }
+    let connecting = tokio::spawn(join(&channel).into_future());
     let request = let_in(&mut world.gateway, &server, data::VOICE_ID).await;
     assert_eq!((&request["self_deaf"], &request["self_mute"]), (&json!(true), &json!(false)));
     let mut connection = server.session(XCHACHA, 0).await;
     let voice: VoiceClient = connecting.await.unwrap().unwrap();
+    let guild: Guild = world.guild();
+    assert!(guild.voice_client().is_some_and(|client| client.is_connected()));
 
     let expected = json!({
         "server_id": data::GUILD_ID.to_string(), "user_id": data::BOT_ID.to_string(),

@@ -419,3 +419,15 @@ fn activities_are_sent_as_in_discord_py() {
         (&json!(4), &json!("Custom Status"), &json!("busy"))
     );
 }
+
+#[tokio::test]
+async fn emojis_with_state_can_be_downloaded() {
+    let bot = common::world(vec![data::guild()]).await.bot;
+    let emoji = PartialEmoji::from_str("<:crab:300000000000000>");
+    assert!(emoji.read().await.is_err(), "there is no connection to use");
+    let emoji: PartialEmoji = emoji.with_state(&bot);
+    assert_eq!(
+        (emoji.id, emoji.url().as_str()),
+        (Some(300000000000000), "https://cdn.discordapp.com/emojis/300000000000000.png")
+    );
+}

@@ -135,6 +135,16 @@ async fn shop() {
     assert_eq!((sku.type_, sku.created_at()), (SKUType::Subscription, discord::utils::snowflake_time(30)));
     assert!(sku.flags().guild_subscription && !sku.flags().user_subscription);
 
+    mock.on("GET", "/skus/{id}/subscriptions", |request| {
+        assert!(request.query.contains("user_id=2000"), "{}", request.query);
+        let page = if request.query.contains("before=") { vec![] } else { vec![json!({ "id": "5", "user_id": "2000",
+            "sku_ids": ["30"], "entitlement_ids": [], "renewal_sku_ids": null, "status": 0, "canceled_at": null,
+            "current_period_start": "2024-01-01T00:00:00+00:00", "current_period_end": "2024-02-01T00:00:00+00:00" })] };
+        Reply::json(json!(page))
+    });
+    let subscriptions = sku.subscriptions(discord::Object::new(2000)).await.unwrap();
+    assert_eq!(subscriptions.iter().map(|s| s.id).collect::<Vec<_>>(), [5]);
+
     let subscription: Subscription = sku.fetch_subscription(5).await.unwrap();
     assert_eq!(
         (subscription.id, subscription.user_id, subscription.status),

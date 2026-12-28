@@ -146,6 +146,7 @@ mod tests {
         assert_eq!(AllowedMentions::new().to_dict(), all);
         assert_eq!(AllowedMentions::all().to_dict(), all);
         assert_eq!(AllowedMentions::none().to_dict(), json!({ "parse": [] }));
+        assert_eq!(AllowedMentions::none().replied_user(true).replied_user, Some(true));
         let some = AllowedMentions::none().users([1, 2]).roles(true);
         assert_eq!(some.to_dict(), json!({ "parse": ["roles"], "users": ["1", "2"] }));
     }

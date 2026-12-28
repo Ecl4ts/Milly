@@ -7,8 +7,8 @@ use std::time::Duration;
 use common::world;
 use discord::prelude::*;
 use discord::{
-    AuditLogAction, Client, EntitlementOwnerType, EntitlementType, Error, File, Intents, Object,
-    SubscriptionStatus, Webhook, WebhookType,
+    Asset, AuditLogAction, Client, EntitlementOwnerType, EntitlementType, Error, File, Intents, Object,
+    PartialWebhookChannel, PartialWebhookGuild, SubscriptionStatus, Webhook, WebhookMessage, WebhookType,
 };
 use discord_mock::{Mock, Reply, data};
 use serde_json::{Value, json};
@@ -79,7 +79,7 @@ async fn sending_without_a_bot() {
     assert_eq!(sent.json()["avatar_url"], "https://a.b/c.png");
     assert!(sent.header("authorization").is_none());
 
-    let message = hook.send("two").wait(true).thread(Object::new(55)).await.unwrap().unwrap();
+    let message: WebhookMessage = hook.send("two").wait(true).thread(Object::new(55)).await.unwrap().unwrap();
     let sent = mock.requests_to("POST", WITH_TOKEN).pop().unwrap();
     assert_eq!((param(&sent, "wait").as_str(), param(&sent, "thread_id").as_str()), ("1", "55"));
     assert_eq!((message.id, message.content.as_str()), (70, "two"));
@@ -306,4 +306,25 @@ fn without_async() {
     // Blocking the thread of a runtime would freeze everything on it.
     let error = runtime.block_on(async { message.delete().call().unwrap_err() });
     assert!(error.to_string().contains(".await"));
+}
+
+#[tokio::test]
+async fn follower_webhooks_know_their_source() {
+    let mock = Mock::start().await;
+    mock.on("GET", WITH_TOKEN, |_| {
+        let mut hook = webhook();
+        hook["type"] = json!(2);
+        hook["source_guild"] = json!({ "id": "9", "name": "News", "icon": "abc" });
+        hook["source_channel"] = json!({ "id": "10", "name": "updates" });
+        Reply::json(hook)
+    });
+    let hook: Webhook = partial(&mock).fetch().await.unwrap();
+    assert_eq!((hook.guild_id, hook.channel_id), (Some(data::GUILD_ID), Some(data::CHANNEL_ID)));
+    assert_eq!(hook.created_at(), discord::utils::snowflake_time(ID));
+    let guild: PartialWebhookGuild = hook.source_guild.clone().unwrap();
+    let icon: Asset = guild.icon().unwrap();
+    assert_eq!((guild.id(), guild.name.as_str()), (9, "News"));
+    assert!(icon.url().contains("/icons/9/abc"));
+    let channel: PartialWebhookChannel = hook.source_channel.clone().unwrap();
+    assert_eq!((channel.id(), channel.name.as_str(), channel.mention().as_str()), (10, "updates", "<#10>"));
 }

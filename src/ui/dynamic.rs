@@ -131,7 +131,9 @@ pub trait DynamicItem: Sized + Send + Sync + 'static {
     /// that could handle them.
     ///
     /// `self.item().view()` is a view made from the message, for editing it.
-    fn callback(&mut self, interaction: Interaction) -> impl Future<Output = Result<()>> + Send;
+    fn callback(&mut self, _interaction: Interaction) -> impl Future<Output = Result<()>> + Send {
+        async { Ok(()) }
+    }
 
     /// Decides whether [`Self::callback`] runs. An error counts as `false`.
     fn interaction_check(&mut self, _interaction: Interaction) -> impl Future<Output = Result<bool>> + Send {
