@@ -1,4 +1,4 @@
-# Discord.rs
+# Milly
 
 A Rust library for writing Discord bots that feels like [discord.py](https://github.com/Rapptz/discord.py). If you know
 discord.py, you can guess the Rust version of almost anything: the names, the structure and the behaviour are the same.
