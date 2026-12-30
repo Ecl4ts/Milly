@@ -2,7 +2,7 @@
 members = ["macros", "mock"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.88"
 license = "MIT"
@@ -37,7 +37,7 @@ voice = ["gateway", "dep:davey", "dep:opus", "dep:aes-gcm", "dep:chacha20poly130
 blocking = []
 
 [dependencies]
-milly-macros = { path = "macros", version = "=0.1.0" }
+milly-macros = { path = "macros", version = "=0.1.1" }
 base64 = "0.23"
 bytes = "1.12"
 compact_str = { version = "0.10.0", default-features = false, features = ["std", "serde"] }

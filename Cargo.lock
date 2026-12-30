@@ -576,7 +576,7 @@ dependencies = [
 
 [[package]]
 name = "discord-mock"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bytes",
  "flate2",
@@ -1716,7 +1716,7 @@ checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
 name = "milly"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "aes-gcm 0.11.1",
  "base64",
@@ -1751,7 +1751,7 @@ dependencies = [
 
 [[package]]
 name = "milly-macros"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "proc-macro2",
  "quote",
