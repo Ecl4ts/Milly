@@ -1,7 +1,7 @@
 # Contributing
 
-The goal is a library in which a discord.py user can guess everything. `CLAUDE.md` describes the architecture and the
-translation rules, `DECISIONS.md` the reasons for what is unusual.
+The goal is a library in which a discord.py user can guess everything. `MIGRATING.md` describes how
+discord.py translates to Rust, `DECISIONS.md` the reasons for what is unusual.
 
 ## Before you change something
 

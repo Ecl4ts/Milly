@@ -5,9 +5,8 @@ Where the port had to choose, and why. Newest sections last.
 ## Versions and names
 
 - **discord.py 2.7.1** is the newest stable version on PyPI (checked 2026-12-26) and is what is ported.
-- **Name:** the project is called Discord.rs. Crate names cannot contain a dot, and `discord-rs` and `discordrs` belong
-  to others on crates.io, so the owner named the crates `milly` and `milly-macros` (both free on 2026-12-28). The
-  import name is still `discord`.
+- **Name:** the owner named the project Milly. The crates are `milly` and `milly-macros`; the import is still `discord`
+  (`use discord::prelude::*;`), so that code reads like discord.py.
 - **Rust:** edition 2024, stable. The minimum supported version is recorded in `Cargo.toml`.
 
 ## Dependencies

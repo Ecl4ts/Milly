@@ -1,6 +1,6 @@
 # Progress
 
-For whoever continues this work. `CLAUDE.md` has the rules and the architecture.
+For whoever continues this work. `DECISIONS.md` explains why things are the way they are.
 
 ## Done
 

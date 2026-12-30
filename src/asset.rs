@@ -483,7 +483,7 @@ mod tests {
         let asset = Asset::from_avatar(&http(), 1, "ab").with_url(url);
         assert_eq!(asset.read().await.unwrap(), "picture");
 
-        let path = std::env::temp_dir().join(format!("discord-rs-asset-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("milly-asset-{}", std::process::id()));
         assert_eq!(asset.save(&path).await.unwrap(), 7);
         assert_eq!(std::fs::read(&path).unwrap(), b"picture");
         std::fs::remove_file(&path).unwrap();
@@ -531,7 +531,7 @@ mod tests {
         let Component::Thumbnail(thumbnail) = component else { panic!("{component:?}") };
         let media: UnfurledMediaItem = thumbnail.media;
 
-        let path = std::env::temp_dir().join(format!("discord-rs-download-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("milly-download-{}", std::process::id()));
         macro_rules! check {
             ($($item:ident $data:literal $name:literal,)*) => {$(
                 assert_eq!($item.read().await.unwrap(), $data);

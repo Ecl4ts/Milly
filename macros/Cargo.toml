@@ -1,6 +1,6 @@
 [package]
 name = "milly-macros"
-description = "Attribute and derive macros for Discord.rs"
+description = "Attribute and derive macros for Milly"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
