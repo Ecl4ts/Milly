@@ -426,20 +426,6 @@ impl VoiceChannel {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn sound_files_are_recognised() {
-        assert_eq!(sound_to_base64_data(b"ID3").unwrap(), "data:audio/mpeg;base64,SUQz");
-        assert!(sound_to_base64_data(b"\xff\xfb\x90").unwrap().starts_with("data:audio/mpeg;"));
-        assert!(sound_to_base64_data(b"OggS").unwrap().starts_with("data:audio/ogg;"));
-        let error = sound_to_base64_data(b"RIFF").unwrap_err();
-        assert_eq!(error.to_string(), "Unsupported audio type given");
-    }
-}
-
 /// The animation of an emoji that was sent in a voice channel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -535,5 +521,19 @@ impl VoiceChannelEffect {
                 base: BaseSoundboardSound::new(&guild.state, id, p.sound_volume),
             }),
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sound_files_are_recognised() {
+        assert_eq!(sound_to_base64_data(b"ID3").unwrap(), "data:audio/mpeg;base64,SUQz");
+        assert!(sound_to_base64_data(b"\xff\xfb\x90").unwrap().starts_with("data:audio/mpeg;"));
+        assert!(sound_to_base64_data(b"OggS").unwrap().starts_with("data:audio/ogg;"));
+        let error = sound_to_base64_data(b"RIFF").unwrap_err();
+        assert_eq!(error.to_string(), "Unsupported audio type given");
     }
 }

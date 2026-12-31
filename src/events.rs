@@ -388,6 +388,15 @@ impl FromClient for Client {
     }
 }
 
+/// Carries the arguments of `before_identify_hook`, which is a hook and never dispatched.
+#[doc(hidden)]
+#[derive(Debug)]
+pub struct BeforeIdentifyHook;
+impl Event for BeforeIdentifyHook {
+    const NAME: &'static str = "before_identify_hook";
+    type Args = (Option<u16>, bool);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -398,13 +407,4 @@ mod tests {
         assert_eq!(error.to_string(), "handler panicked: boom 1");
         assert!(guarded(async { Ok(1) }).await.is_ok());
     }
-}
-
-/// Carries the arguments of `before_identify_hook`, which is a hook and never dispatched.
-#[doc(hidden)]
-#[derive(Debug)]
-pub struct BeforeIdentifyHook;
-impl Event for BeforeIdentifyHook {
-    const NAME: &'static str = "before_identify_hook";
-    type Args = (Option<u16>, bool);
 }

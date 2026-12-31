@@ -9,6 +9,8 @@ error[E0308]: mismatched types
 note: method defined here
  --> src/ext/tasks.rs
   |
+  | impl LoopOptions {
+...
   |     pub fn count(mut self, count: u32) -> Self {
   |            ^^^^^
 
